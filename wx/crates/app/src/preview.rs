@@ -11,11 +11,19 @@ const JSONEDITOR_ICONS: &str = include_str!("../../../../assets/jsoneditor-icons
 const JSON5_JS: &str = include_str!("../../../../assets/json5.min.js");
 const HIGHLIGHT_JS: &str = include_str!("../../../../assets/highlight.min.js");
 const KATEX_JS: &str = include_str!("../../../../assets/katex.min.js");
+const EXPORT_JS: &str = include_str!("../../../../assets/preview-export.js");
+const HTML2CANVAS_JS: &str = include_str!("../../../../assets/html2canvas.min.js");
 
 /// The page with remote images allowed only when the user asked for them.
 pub fn page_html(remote_images: bool) -> String {
     const OPEN: &str = "img-src data: https: http:;";
-    PAGE.replacen(OPEN, if remote_images { OPEN } else { "img-src data:;" }, 1)
+    PAGE.replacen(OPEN, if remote_images { OPEN } else { "img-src data:;" }, 1).replacen("</head>", &format!("<script>{EXPORT_JS}</script></head>"), 1)
+}
+
+pub fn load_exporter(pane: &WebPane) {
+    if pane.first_time("html2canvas") {
+        pane.eval_big(HTML2CANVAS_JS);
+    }
 }
 
 /// Push content to the page. `kind` is "markdown" | "html" | "mermaid" | "json" | "message".

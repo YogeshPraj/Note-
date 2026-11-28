@@ -96,6 +96,7 @@ pub(crate) fn run_command(a: &Shared, id: usize) {
         notepp_core::commands::ID_ENC_SETTINGS => return crate::settings_window::open(a, "security"),
         notepp_core::commands::ID_TAB_COLOR_CUSTOM => return crate::popups::custom_tab_colour(a),
         notepp_core::commands::ID_CAPTURE_SCREEN | notepp_core::commands::ID_CAPTURE_REGION => return crate::capture::run(a, id),
+        id if crate::preview_export::owns(id) => return crate::preview_export::start(a, id),
         ID_FIND => return crate::find::open_panel(a, Mode::Find),
         ID_REPLACE => return crate::find::open_panel(a, Mode::Replace),
         ID_PALETTE => return crate::palette::open_commands(a),
@@ -111,6 +112,7 @@ pub(crate) fn run_command(a: &Shared, id: usize) {
     if let Ok(mut app) = a.try_borrow_mut() {
         app.command(id);
     }
+    image_pane::send_pending_paste(a);
 }
 /// Messages from the Excalidraw page: readiness, scene changes, save requests.
 pub(super) fn wire_whiteboard(app: &Shared, wbv: &WebPane) {
@@ -143,6 +145,20 @@ pub(super) fn wire_image(app: &Shared) {
         match m {
             crate::imageedit::Message::Tab(delta) => switch_tab(&a, delta),
             crate::imageedit::Message::Menu(key) => open_menu_for_key(&a, &key),
+            crate::imageedit::Message::Shortcut(chord) => {
+                if let Ok(app) = a.try_borrow()
+                    && app.ws.main_is_image()
+                {
+                    image_pane::shortcut_from_page(&a, app.ws.tabs[app.ws.main_index()].id, chord);
+                }
+            }
+            crate::imageedit::Message::Paste => {
+                if let Ok(app) = a.try_borrow()
+                    && app.ws.main_is_image()
+                {
+                    image_pane::paste_from_page(&a, app.ws.tabs[app.ws.main_index()].id);
+                }
+            }
             crate::imageedit::Message::CopyImage(copy) => {
                 if let Some((w, h, rgba)) = preview::parse_image(&copy) {
                     crate::services::clipboard::copy_image(w, h, &rgba);
@@ -191,6 +207,7 @@ pub(super) fn wire_events(app: &Shared, frame: Frame, stc: &StyledTextCtrl, view
     view.on_loaded(move |_| {
         if let Ok(mut app) = a.try_borrow_mut() {
             app.view.mark_ready();
+            crate::preview_export::configure(&app.view);
             app.preview_update(true);
         }
     });
@@ -200,6 +217,19 @@ pub(super) fn wire_events(app: &Shared, frame: Frame, stc: &StyledTextCtrl, view
     view.on_script_message_received(move |e| {
         let msg = notepp_core::jsonpath::page_text(&e.get_string().unwrap_or_default());
         match msg.as_str() {
+            m if m.starts_with("preview-command:") => {
+                if let Ok(id) = m[16..].parse::<usize>()
+                    && crate::preview_export::owns(id)
+                {
+                    let a = a.clone();
+                    crate::widgets::defer::later(&frame, move || run_command(&a, id));
+                }
+            }
+            m if m.starts_with("preview-export:") => {
+                let a = a.clone();
+                let payload = m[15..].to_string();
+                crate::widgets::defer::later(&frame, move || crate::preview_export::finish(&a, &payload));
+            }
             // The libraries go in from the main loop: scripts run from inside the page's own message callback get dropped.
             "need-mermaid" => {
                 let pv = pv.clone();

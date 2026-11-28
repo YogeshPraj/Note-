@@ -142,6 +142,12 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
     var typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT');
     if (e.key === 'Tab' && e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); post(e.shiftKey ? 'tab:prev' : 'tab:next'); return; }
     if ((e.altKey && !e.ctrlKey && /^[a-z0-9]$/i.test(e.key)) || (e.key === 'F10' && !e.altKey && !e.ctrlKey && !e.shiftKey)) { e.preventDefault(); e.stopPropagation(); post('menu:' + (e.key === 'F10' ? '' : e.key)); return; }
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
+      e.preventDefault(); e.stopPropagation(); commitText();
+      var close = function () { post('shortcut:Ctrl+W'); };
+      if (loaded && stateTimer) emitNow(true, close); else close();
+      return;
+    }
     if (e.target && e.target.id === 'textbox') return;
     if (e.ctrlKey && !e.altKey && !typing) {
       var k = e.key.toLowerCase();
@@ -149,6 +155,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
       else if (k === 's') { e.preventDefault(); save(); }
       else if (k === 'c') { e.preventDefault(); copyImage(); }
+      else if (k === 'v') { e.preventDefault(); e.stopPropagation(); post('paste'); }
     } else if (e.key === 'Enter' && crop && !typing) { e.preventDefault(); applyCrop(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing) { e.preventDefault(); removeSelected(); }
     else if (e.key === 'Escape') { cancelCrop(); select(null); $('resize').style.display = 'none'; }
@@ -203,7 +210,8 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   function drawObject(g, o) {
     g.save(); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = o.line; g.fillStyle = o.line; g.lineWidth = lineW(o);
     var b = box(o);
-    if (o.t === 'rect') { if (o.fill) { g.fillStyle = o.fill; g.fillRect(b.x, b.y, b.w, b.h); } if (o.w > 0) g.strokeRect(b.x, b.y, b.w, b.h); }
+    if (o.t === 'image') { g.drawImage(o.image, b.x, b.y, b.w, b.h); }
+    else if (o.t === 'rect') { if (o.fill) { g.fillStyle = o.fill; g.fillRect(b.x, b.y, b.w, b.h); } if (o.w > 0) g.strokeRect(b.x, b.y, b.w, b.h); }
     else if (o.t === 'oval') { g.beginPath(); g.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2); if (o.fill) { g.fillStyle = o.fill; g.fill(); } if (o.w > 0) g.stroke(); }
     else if (o.t === 'line' || o.t === 'arrow') {
       var ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1), cut = o.t === 'arrow' ? Math.max(12, o.w * 4) * 0.6 : 0;
@@ -254,8 +262,17 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   }
 
   /* ---- history ---- */
-  function snap() { return { base: base, objects: JSON.parse(JSON.stringify(objects)), photo: { x: photo.x, y: photo.y, w: photo.w, h: photo.h } }; }
-  function apply(s) { base = s.base; photo = { x: s.photo.x, y: s.photo.y, w: s.photo.w, h: s.photo.h }; objects = JSON.parse(JSON.stringify(s.objects)); sel = null; setSize(base.width, base.height); redraw(); showProps(); }
+  // Image pixels are immutable canvases; history clones the editable geometry, not the canvas DOM objects.
+  function cloneObjects(list) {
+    return list.map(function (o) {
+      var data = Object.assign({}, o); delete data.image;
+      var copy = JSON.parse(JSON.stringify(data));
+      if (o.t === 'image') copy.image = o.image;
+      return copy;
+    });
+  }
+  function snap() { return { base: base, objects: cloneObjects(objects), photo: { x: photo.x, y: photo.y, w: photo.w, h: photo.h } }; }
+  function apply(s) { base = s.base; photo = { x: s.photo.x, y: s.photo.y, w: s.photo.w, h: s.photo.h }; objects = cloneObjects(s.objects); sel = null; setSize(base.width, base.height); redraw(); showProps(); }
   function pushUndo() { undoStack.push(snap()); redoStack = []; if (undoStack.length > 60) undoStack.shift(); buttons(); }
   function undo() { if (!undoStack.length) return; cancelCrop(); commitText(); redoStack.push(snap()); apply(undoStack.pop()); changed(); buttons(); }
   function redo() { if (!redoStack.length) return; cancelCrop(); undoStack.push(snap()); apply(redoStack.pop()); changed(); buttons(); }
@@ -285,9 +302,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   function toBase64(blob, done) { var fr = new FileReader(); fr.onload = function () { done(String(fr.result).split(',')[1] || ''); }; fr.readAsDataURL(blob); }
   function emitNow(edited, then) {
     clearTimeout(stateTimer); stateTimer = 0;
-    var keep = sel; if (keep) { sel = null; drawOverlay(); }
     pic.toBlob(function (b) {
-      if (keep) { sel = keep; drawOverlay(); }
       if (!b) { if (then) then(); return; }
       toBase64(b, function (s) { post('state:' + (edited ? '1' : '0') + ':' + s); if (then) then(); });
     }, 'image/png');
@@ -342,11 +357,13 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   function select(o) { sel = o; drawOverlay(); showProps(); buttons(); }
   function removeSelected() { if (!sel) return; pushUndo(); objects.splice(objects.indexOf(sel), 1); sel = null; redraw(); showProps(); buttons(); changed(); }
   function showProps() {
+    ['line', 'fill', 'thick', 'fsize', 'nofill'].forEach(function (id) { $(id).disabled = !!sel && sel.t === 'image'; });
     var o = sel || style; $('line').value = o.line; $('nofill').checked = !o.fill; if (o.fill) $('fill').value = o.fill;
     $('thick').value = o.w; $('fsize').value = o.fs;
   }
   var propUndone = false;
   function prop(fn) {
+    if (sel && sel.t === 'image') return;
     if (sel && !propUndone) { pushUndo(); propUndone = true; }
     fn(sel || style); if (sel) { redraw(); changed(); } else { /* defaults only */ }
   }
@@ -657,7 +674,37 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   function agentLoaded() { agentLoading = false; agentWaiting.splice(0).forEach(function (w) { agentRun(w.id, w.op); }); }
 
   function showLoaded() { loaded = true; photo = { x: 0, y: 0, w: base.width, h: base.height }; undoStack = []; redoStack = []; objects = []; sel = null; cancelCrop(); editing = null; tb.style.display = 'none'; redraw(); fitZoom(); buttons(); layout(); }
+  function pastePixels(w, h, b64) {
+    try {
+      if (!loaded || agentLoading) throw new Error('The picture is still loading. Try pasting again when it is ready.');
+      var targetW = Math.max(base.width, w), targetH = Math.max(base.height, h);
+      if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 ||
+          targetW > 16000 || targetH > 16000 || targetW * targetH > 64000000) {
+        throw new Error('Pasting would exceed the canvas limit (16000 pixels per side / 64 million pixels).');
+      }
+      var bin = atob(b64);
+      if (bin.length !== w * h * 4) throw new Error('The clipboard image has invalid pixel data.');
+      var data = new Uint8ClampedArray(bin.length);
+      for (var i = 0; i < data.length; i++) data[i] = bin.charCodeAt(i);
+      var image = document.createElement('canvas'); image.width = w; image.height = h;
+      image.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
+      var expanded = base;
+      if (targetW !== base.width || targetH !== base.height) {
+        expanded = document.createElement('canvas'); expanded.width = targetW; expanded.height = targetH;
+        var g = expanded.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, targetW, targetH); g.drawImage(base, 0, 0);
+      }
+      commitText(); cancelCrop(); pushUndo(); base = expanded;
+      var x = Math.floor((targetW - w) / 2), y = Math.floor((targetH - h) / 2);
+      var object = named({ t: 'image', image: image, x1: x, y1: y, x2: x + w, y2: y + h, line: style.line, fill: null, w: 0, fs: style.fs });
+      objects.push(object); setSize(targetW, targetH); choose('select'); select(object); redraw();
+      if (fitMode) fitZoom();
+      changed();
+    } catch (error) {
+      post('error:' + (error.message || String(error)));
+    }
+  }
   window.np = {
+    pastePixels: pastePixels,
     load: function (mime, b64) {
       var img = new Image();
       img.onload = function () {

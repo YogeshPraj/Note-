@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn export_image_sources_match_original_markdown_order() {
+    let source =
+        "![one](img/a%20b.png)\n\n```mermaid\ngraph LR\n A-->B\n```\n\n$$ ![not-an-image](math.png) $$\n\n![two][pic]\n\n[pic]: https://example.com/b.png";
+    assert_eq!(image_sources(source), ["img/a%20b.png", "https://example.com/b.png"]);
+}
+
+#[test]
 fn local_images_are_embedded() {
     let d = std::env::temp_dir().join(format!("npp_md_img_{}", std::process::id()));
     let _ = std::fs::create_dir_all(d.join("img"));

@@ -21,6 +21,21 @@ Behavior follows long-established editor conventions; visuals follow Windows Flu
 - Destructive actions (close unsaved, replace all): confirmation, and undoable where possible.
 - Empty states: explain what to do next (e.g. "No results for 'foo'. Try regex mode?").
 
+## Markdown preview export
+
+- The preview header has **Export** (PDF, DOCX, PNG) and **Copy** (Clipboard, As Image) dropdowns, available only for Markdown. Their actions are registered commands and can be rebound.
+- Exports use the complete document, not the visible scroll area, and never rename or change the Markdown tab. A document changed during capture must be exported again.
+- PDF is selectable-text output from installed Edge, Chrome or Chromium in headless mode with a separate temporary profile. DOCX has editable text plus embedded images/diagrams. Clipboard copies HTML with plain text; As Image copies a bitmap.
+- Capturing shows status and Cancel; file conversion/writing runs with progress and cancellation. Missing images, invalid diagrams, cross-origin capture restrictions and oversized images are errors, not partial success. Protected content needs confirmation before copying/exporting.
+
+## Picture paste
+
+- Ctrl+W reaches the application's configured command (Close Tab by default), including while editing an image textbox. Pending image edits are sent first, so closing still checks unsaved changes.
+- Ctrl+V or Edit > Paste in a picture tab adds the clipboard picture above the existing image in the same tab, including docked and floating panes. Textbox paste remains ordinary text paste.
+- The new image retains its original pixel size, centred on a canvas that grows when necessary. It stays selectable, movable, resizable and removable, with undo/redo including canvas growth.
+- Save and Copy use the merged picture without removing the editable overlay in the open tab. Clipboard images pasted into text tabs still open a new picture tab; clipboard text still takes precedence.
+- Loading pictures, malformed pixels and oversized merged canvases produce an error without inserting a partial image.
+
 ## Theming
 - Light and dark themes required for every screen and component.
 - Syntax colors come from the theme palette, never hard-coded in language definitions.

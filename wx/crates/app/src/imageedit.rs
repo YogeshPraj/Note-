@@ -25,6 +25,11 @@ pub fn load_pixels(pane: &WebPane, width: u32, height: u32, rgba_base64: &str, c
     pane.call_big("window.np.loadPixels", &format!("{width},{height},{captured},"), rgba_base64);
 }
 
+/// Add clipboard pixels as a movable image above the current picture.
+pub fn paste_pixels(pane: &WebPane, width: u32, height: u32, rgba_base64: &str) {
+    pane.call_big("window.np.pastePixels", &format!("{width},{height},"), rgba_base64);
+}
+
 /// Hand the page an agent's request. It is parsed in the page, so that nothing in it can be taken for script.
 pub fn agent(pane: &WebPane, id: u64, op: &serde_json::Value) {
     pane.eval(&format!("window.np.agent({id},JSON.parse({}))", crate::widgets::web_pane::script::js_string(&op.to_string())));
@@ -49,6 +54,9 @@ pub enum Message {
         content: String,
     },
     Save,
+    Paste,
+    Shortcut(notepp_core::shortcuts::Chord),
+    Error(String),
     /// Everything pending has been sent.
     Flushed,
     /// The user clicked in the page.
@@ -64,6 +72,9 @@ pub fn parse(msg: &str) -> Option<Message> {
     Some(match msg {
         "ready" => Message::Ready,
         "save" => Message::Save,
+        "paste" => Message::Paste,
+        m if m.starts_with("shortcut:") => Message::Shortcut(notepp_core::shortcuts::parse(&m[9..])?),
+        m if m.starts_with("error:") => Message::Error(m[6..].to_string()),
         "flushed" => Message::Flushed,
         "focus" => Message::Focus,
         "tab:next" => Message::Tab(1),
@@ -87,6 +98,10 @@ mod tests {
     fn the_page_speaks_in_prefixed_strings() {
         assert_eq!(parse("ready"), Some(Message::Ready));
         assert_eq!(parse("save"), Some(Message::Save));
+        assert_eq!(parse("paste"), Some(Message::Paste));
+        assert_eq!(parse("shortcut:Ctrl+W"), notepp_core::shortcuts::parse("Ctrl+W").map(Message::Shortcut));
+        assert_eq!(parse("shortcut:not-a-key"), None);
+        assert_eq!(parse("error:Cannot paste"), Some(Message::Error("Cannot paste".into())));
         assert_eq!(parse("tab:prev"), Some(Message::Tab(-1)));
         assert_eq!(parse("menu:f"), Some(Message::Menu("f".into())));
         assert_eq!(parse("menu:"), Some(Message::Menu(String::new())));

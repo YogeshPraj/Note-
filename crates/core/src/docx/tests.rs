@@ -98,3 +98,79 @@ fn a_file_made_by_word_is_read_by_its_styles_and_numbering() {
 fn an_empty_document_is_an_empty_file() {
     assert_eq!(to_markdown(&from_markdown("").unwrap()).unwrap(), "\n");
 }
+
+fn png(source: &str, width: u32, height: u32) -> EmbeddedImage {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(width, height).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    EmbeddedImage { source: source.into(), png: bytes.into_inner() }
+}
+
+#[test]
+fn preview_images_are_embedded_with_editable_text_and_unique_relationships() {
+    let images = [png("photo.png?x=1&y=2", 1200, 600), png("tall.png", 100, 2000)];
+    let src = "Before **bold** ![not text](photo.png?x=1&y=2) after [link](https://example.org).\n\n\
+        - ![again](photo.png?x=1&y=2) list text\n\n\
+        | Image | Caption |\n| --- | --- |\n| ![tall](tall.png) | editable |\n";
+    let bytes = from_markdown_with_images(src, &images).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    for (i, image) in images.iter().enumerate() {
+        let mut media = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(&format!("word/media/image{}.png", i + 1)).unwrap(), &mut media).unwrap();
+        assert_eq!(media, image.png);
+    }
+    let doc = part(&bytes, "word/document.xml");
+    assert_eq!(doc.matches("<w:drawing>").count(), 3);
+    assert_eq!(doc.matches(r#"r:embed="rIdImage1""#).count(), 2);
+    assert!(doc.contains(r#"<wp:docPr id="3""#));
+    assert!(doc.contains(r#"<wp:extent cx="5731510" cy="2865755"/>"#));
+    assert!(doc.contains(r#"<wp:extent cx="443166" cy="8863330"/>"#));
+    assert!(doc.contains("wordprocessingDrawing") && doc.contains("drawingml/2006/picture"));
+    assert!(!doc.contains("not text") && !doc.contains(">again<") && !doc.contains(">tall<"));
+    let rels = part(&bytes, "word/_rels/document.xml.rels");
+    assert!(rels.contains(r#"Id="rIdImage1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png""#));
+    assert!(rels.contains(r#"Id="rId10""#) && rels.contains("https://example.org"));
+    assert!(part(&bytes, "[Content_Types].xml").contains(r#"<Default Extension="png" ContentType="image/png"/>"#));
+    let back = to_markdown(&bytes).unwrap();
+    assert!(back.contains("Before **bold**") && back.contains("after [link](https://example.org)"));
+    assert!(back.contains("- list text") && back.contains("|  | editable |"), "{back}");
+}
+
+#[test]
+fn rendered_mermaid_replaces_only_mermaid_code_and_preserves_block_boundaries() {
+    let src = "Before\n\n```mermaid\n \ngraph TD\n A --> B\n \n```\n\nAfter\n\n```rust\nlet editable = 1;\n```\n";
+    let bytes = from_markdown_with_images(src, &[png("graph TD\n A --> B", 10, 5)]).unwrap();
+    let doc = part(&bytes, "word/document.xml");
+    assert_eq!(doc.matches("<w:drawing>").count(), 1);
+    assert!(!doc.contains("graph TD") && !doc.contains("A --"));
+    assert!(doc.contains(r#"<wp:extent cx="95250" cy="47625"/>"#));
+    let back = to_markdown(&bytes).unwrap();
+    assert_eq!(back, "Before\n\nAfter\n\n```\nlet editable = 1;\n```\n");
+    let ordinary = part(&from_markdown(src).unwrap(), "word/document.xml");
+    assert!(ordinary.contains("graph TD") && !ordinary.contains("<w:drawing>"));
+}
+
+#[test]
+fn missing_image_and_diagram_mappings_fail_explicitly() {
+    for (src, source) in [("![image](missing.png)", "missing.png"), ("```mermaid\ngraph TD\n A --> B\n```\n", "graph TD")] {
+        let error = from_markdown_with_images(src, &[]).unwrap_err();
+        assert!(matches!(&error, Error::InvalidRequest(message) if message.contains("Missing DOCX") && message.contains(source)));
+    }
+    let error = from_markdown_with_images("```mermaid\ngraph TD\n```\n", &[png(" graph TD ", 1, 1)]).unwrap_err();
+    assert!(matches!(error, Error::InvalidRequest(_)));
+}
+
+#[test]
+fn invalid_truncated_and_oversized_pngs_are_refused() {
+    let invalid = EmbeddedImage { source: "bad.png".into(), png: b"not a PNG".to_vec() };
+    let mut truncated = png("bad.png", 2, 2);
+    truncated.png.truncate(40);
+    for image in [invalid, truncated, png("bad.png", 16_385, 1)] {
+        let error = from_markdown_with_images("![image](bad.png)", &[image]).unwrap_err();
+        assert!(matches!(error, Error::InvalidRequest(message) if message.contains("Invalid DOCX PNG")));
+    }
+}
+
+#[test]
+fn preview_export_without_images_preserves_existing_markdown_output() {
+    assert_eq!(from_markdown_with_images(SAMPLE, &[]).unwrap(), from_markdown(SAMPLE).unwrap());
+}

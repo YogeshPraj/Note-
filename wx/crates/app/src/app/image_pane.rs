@@ -4,6 +4,55 @@ use super::*;
 use crate::imageedit::{self as ime, Message};
 use notepp_core::workspace::TabKind;
 
+/// A page owns its command request even when another pane currently has the keyboard.
+pub(super) fn paste_from_page(app: &Shared, tab: u64) {
+    command_from_page(app, tab, ID_PASTE);
+}
+
+pub(super) fn shortcut_from_page(app: &Shared, tab: u64, chord: notepp_core::shortcuts::Chord) {
+    let id = app.borrow().keymap.command_for(&chord);
+    if let Some(id) = id {
+        command_from_page(app, tab, id);
+    }
+}
+
+fn command_from_page(app: &Shared, tab: u64, id: usize) {
+    let frame = app.borrow().frame;
+    let app = app.clone();
+    crate::widgets::defer::later(&frame, move || {
+        if let Ok(mut a) = app.try_borrow_mut() {
+            if !a.ws.tabs.iter().any(|t| t.id == tab && t.kind == TabKind::Image) {
+                return;
+            }
+            if a.ws.main_is_image() && a.ws.tabs[a.ws.main_index()].id == tab {
+                a.ws.focus_pane(false);
+            } else if a.page_of(tab).is_some() {
+                a.go_to_page(tab);
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
+        run_command(&app, id);
+    });
+}
+
+/// Run the page script with nothing borrowed, so errors and state replies can reach the app.
+pub(super) fn send_pending_paste(app: &Shared) {
+    let request = {
+        let mut a = app.borrow_mut();
+        let Some((tab, width, height, pixels)) = a.img.paste.take() else { return };
+        let page = a.page_of(tab).map(|p| p.0).or_else(|| (a.ws.main_is_image() && a.ws.tabs[a.ws.main_index()].id == tab).then(|| a.imgv.clone()));
+        page.map(|page| (page, width, height, pixels))
+    };
+    if let Some((page, width, height, pixels)) = request {
+        ime::paste_pixels(&page, width, height, &pixels);
+    } else {
+        app.borrow().ui.error("The target picture is no longer open. Paste the image again.");
+    }
+}
+
 impl App {
     /// What the page said (its keys and copies are handled before this, with nothing borrowed).
     pub(crate) fn image_message(&mut self, msg: Message) {
@@ -20,7 +69,8 @@ impl App {
             // Beside a dock or a floating window, the click brings the user back to the main window.
             Message::Focus => self.ws.focus_pane(false),
             Message::AgentDone(done) => self.mcp_board_done(done),
-            Message::Flushed | Message::CopyImage(_) | Message::Tab(_) | Message::Menu(_) => {}
+            Message::Error(message) => self.ui.error(&message),
+            Message::Flushed | Message::CopyImage(_) | Message::Tab(_) | Message::Menu(_) | Message::Paste | Message::Shortcut(_) => {}
         }
         self.refresh();
     }
@@ -46,12 +96,22 @@ impl App {
         }
     }
 
-    /// Ctrl+V with a picture on the clipboard (and no text): it opens in a new tab of its own. False when there is none,
-    /// so the paste carries on as usual.
+    /// Paste a clipboard picture into the current image, or open a new picture when the active tab is text.
+    /// False when there is no picture, so a text paste carries on as usual.
     pub(crate) fn paste_image(&mut self) -> bool {
         let Some((width, height, rgba)) = crate::services::clipboard::paste_image() else { return false };
-        self.open_picture(width, height, &rgba);
-        self.img.captured = false;
+        if self.ws.is_image() {
+            let page = self.current_page();
+            if !page.is_ready() {
+                self.ui.error("The picture is still loading. Try pasting again when it is ready.");
+                return true;
+            }
+            let tab = self.ws.tabs[self.ws.active].id;
+            self.img.paste = Some((tab, width, height, notepp_core::textools::base64_encode(&rgba)));
+        } else {
+            self.open_picture(width, height, &rgba);
+            self.img.captured = false;
+        }
         true
     }
 

@@ -28,10 +28,18 @@ pub(super) fn wire(a: &Shared, tab: Option<u64>, page: &WebPane) {
                 }
             }
             Message::Menu(key) => open_menu_for_key(&app, &key),
+            Message::Shortcut(chord) => {
+                let Some(tab) = tab.or_else(|| app.try_borrow().ok()?.ws.docked_tab()) else { return };
+                image_pane::shortcut_from_page(&app, tab, chord);
+            }
             Message::CopyImage(copy) => {
                 if let Some((w, h, rgba)) = preview::parse_image(&copy) {
                     crate::services::clipboard::copy_image(w, h, &rgba);
                 }
+            }
+            Message::Paste => {
+                let Some(tab) = tab.or_else(|| app.try_borrow().ok()?.ws.docked_tab()) else { return };
+                image_pane::paste_from_page(&app, tab);
             }
             m => {
                 let flushed = m == Message::Flushed;
@@ -62,13 +70,14 @@ impl App {
             Message::State { edited, content } => self.picture_changed(tab, edited, content),
             Message::Flushed => done = self.take_waiting(tab),
             Message::AgentDone(done) => self.mcp_board_done(done),
+            Message::Error(message) => self.ui.error(&message),
             Message::Focus => self.go_to_page(tab),
             Message::Save => {
                 self.go_to_page(tab);
                 self.command(ID_SAVE);
                 return None;
             }
-            Message::CopyImage(_) | Message::Tab(_) | Message::Menu(_) => {}
+            Message::CopyImage(_) | Message::Tab(_) | Message::Menu(_) | Message::Paste | Message::Shortcut(_) => {}
         }
         self.refresh();
         done

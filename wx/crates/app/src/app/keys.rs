@@ -52,6 +52,11 @@ pub(super) fn on_key(a: &Shared, e: &wxdragon::event::WindowEventData, place: Pl
             true
         }
         Route::PastePicture => paste_picture_from_editor(a),
+        Route::Command(ID_PASTE)
+            if press.key == Key::Char('V') && press.ctrl && !press.alt && !press.shift && a.try_borrow().is_ok_and(|app| app.ws.is_image()) =>
+        {
+            false
+        }
         Route::Command(id) => {
             crate::app::run_command(a, id);
             true
@@ -67,5 +72,5 @@ pub(super) fn on_key(a: &Shared, e: &wxdragon::event::WindowEventData, place: Pl
 /// Ctrl+V in the editor: open the picture on the clipboard, if that is all it holds. True when the key was used.
 fn paste_picture_from_editor(app: &Shared) -> bool {
     let Ok(mut a) = app.try_borrow_mut() else { return false };
-    a.stc().has_focus() && a.paste_image()
+    !a.ws.is_page() && a.stc().has_focus() && a.paste_image()
 }

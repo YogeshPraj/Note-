@@ -99,12 +99,7 @@ pub fn markdown_to_html(src: &str) -> String {
 /// Like `markdown_to_html`, and with `base` (the folder of the document) images that point at
 /// local files are embedded, so they show although the page itself may load no files.
 pub fn markdown_to_html_in(src: &str, base: Option<&Path>) -> String {
-    let opts = Options::ENABLE_TABLES
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_GFM
-        | Options::ENABLE_MATH;
+    let opts = markdown_options();
     let line_starts: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1)).collect();
     let line_of = |offset: usize| line_starts.partition_point(|&s| s <= offset) - 1;
     let marker = |offset: usize| Event::Html(format!("<span class=\"ln\" data-line=\"{}\"></span>\n", line_of(offset)).into());
@@ -161,6 +156,20 @@ pub fn markdown_to_html_in(src: &str, base: Option<&Path>) -> String {
     let mut out = String::new();
     html::push_html(&mut out, events.into_iter());
     out
+}
+
+/// Original image destinations in document order, before preview embeds local files.
+pub fn image_sources(src: &str) -> Vec<String> {
+    Parser::new_ext(src, markdown_options())
+        .filter_map(|event| match event {
+            Event::Start(Tag::Image { dest_url, .. }) => Some(dest_url.into_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn markdown_options() -> Options {
+    Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_GFM | Options::ENABLE_MATH
 }
 
 /// Gives every heading an `id` (GitHub's rules: lower case, spaces to hyphens, punctuation dropped, `-1`, `-2` for

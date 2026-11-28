@@ -1,10 +1,8 @@
 //! Markdown to a Word file.
 
-use std::io::Write as _;
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-
-use super::bad;
+use super::images::{Content, EmbeddedImage, Media, OPTIONS};
 use crate::error::Error;
 
 /// A Word document for Markdown `src`, as the bytes of a `.docx` file.
@@ -13,11 +11,25 @@ use crate::error::Error;
 /// The zip could not be written (it is held in memory, so this is not expected).
 pub fn from_markdown(src: &str) -> Result<Vec<u8>, Error> {
     let mut w = Writer::default();
-    w.run(src);
-    w.finish()
+    w.run(Parser::new_ext(src, OPTIONS).map(Content::Markdown));
+    w.finish(&[])
 }
 
-fn esc(s: &str) -> String {
+/// A Word document with editable Markdown text and supplied preview images.
+///
+/// Mermaid fences are replaced by images keyed by their trimmed content; other code remains editable.
+///
+/// # Errors
+/// A required image or Mermaid rendering is missing, a supplied PNG is invalid or exceeds the
+/// dimension/allocation limits, or the in-memory ZIP could not be written.
+pub fn from_markdown_with_images(src: &str, images: &[EmbeddedImage]) -> Result<Vec<u8>, Error> {
+    let (content, media) = super::images::prepare(src, images)?;
+    let mut w = Writer::default();
+    w.run(content);
+    w.finish(&media)
+}
+
+pub(super) fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -264,9 +276,21 @@ impl Writer {
         }
     }
 
-    fn run(&mut self, src: &str) {
-        let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-        for event in Parser::new_ext(src, options) {
+    fn run<'a>(&mut self, content: impl IntoIterator<Item = Content<'a>>) {
+        for item in content {
+            let event = match item {
+                Content::Markdown(event) => event,
+                Content::Drawing(xml) => {
+                    self.open().runs.push_str(&xml);
+                    continue;
+                }
+                Content::Diagram(xml) => {
+                    self.flush();
+                    self.open().runs.push_str(&xml);
+                    self.flush();
+                    continue;
+                }
+            };
             match event {
                 Event::Start(tag) => self.start(tag),
                 Event::End(tag) => self.end(tag),
@@ -321,47 +345,12 @@ impl Writer {
         out
     }
 
-    fn finish(self) -> Result<Vec<u8>, Error> {
-        const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
-        let document = format!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NS}><w:body>{}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
-            self.body
-        );
-        let mut rels = String::from(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>"#,
-        );
-        for (i, url) in self.links.iter().enumerate() {
-            rels.push_str(&format!(
-                r#"<Relationship Id="rId{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{}" TargetMode="External"/>"#,
-                i + 10,
-                esc(url)
-            ));
-        }
-        rels.push_str("</Relationships>");
-        let parts: [(&str, String); 6] = [
-            (
-                "[Content_Types].xml",
-                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>"#.into(),
-            ),
-            (
-                "_rels/.rels",
-                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#.into(),
-            ),
-            ("word/document.xml", document),
-            ("word/_rels/document.xml.rels", rels),
-            ("word/styles.xml", styles()),
-            ("word/numbering.xml", self.numbering()),
-        ];
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for (name, content) in parts {
-            zip.start_file(name, zip::write::SimpleFileOptions::default()).map_err(bad)?;
-            zip.write_all(content.as_bytes()).map_err(bad)?;
-        }
-        Ok(zip.finish().map_err(bad)?.into_inner())
+    fn finish(self, media: &[Media<'_>]) -> Result<Vec<u8>, Error> {
+        super::package::finish(&self.body, &self.links, self.numbering(), media)
     }
 }
 
-fn styles() -> String {
+pub(super) fn styles() -> String {
     let heading = |n: usize, size: usize| {
         format!(
             r#"<w:style w:type="paragraph" w:styleId="Heading{n}"><w:name w:val="heading {n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="{}"/></w:pPr><w:rPr><w:b/><w:sz w:val="{size}"/></w:rPr></w:style>"#,

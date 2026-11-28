@@ -102,6 +102,26 @@ pub fn is_png(bytes: &[u8]) -> bool {
     sniff_mime(bytes) == Some("image/png")
 }
 
+/// Decode an exported PNG as bounded RGBA pixels for the clipboard.
+///
+/// # Errors
+/// The PNG is invalid, or exceeds 64 million pixels / 32767 pixels per side.
+pub fn decode_export_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), crate::error::Error> {
+    use crate::error::Error;
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(32767);
+    limits.max_image_height = Some(32767);
+    limits.max_alloc = Some(256_000_000);
+    reader.limits(limits);
+    let decoded = reader.decode().map_err(|e| Error::Corrupt(format!("Cannot read exported PNG: {e}")))?;
+    if u64::from(decoded.width()) * u64::from(decoded.height()) > 64_000_000 {
+        return Err(Error::InvalidRequest("Exported PNG exceeds 64 million pixels.".into()));
+    }
+    let rgba = decoded.to_rgba8();
+    Ok((rgba.width(), rgba.height(), rgba.into_raw()))
+}
+
 pub fn to_content(bytes: &[u8]) -> String {
     base64_encode(bytes)
 }
@@ -155,6 +175,19 @@ mod tests {
     use super::*;
 
     const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+    #[test]
+    fn exported_png_pixels_are_validated_and_bounded() {
+        let png = |width| {
+            let picture = image::RgbaImage::from_pixel(width, 1, image::Rgba([1, 2, 3, 255]));
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            bytes.into_inner()
+        };
+        assert_eq!(decode_export_png(&png(1)).unwrap(), (1, 1, vec![1, 2, 3, 255]));
+        assert!(decode_export_png(&png(32768)).is_err());
+        assert!(decode_export_png(b"not a PNG").is_err());
+    }
 
     #[test]
     fn picture_files_are_told_by_extension() {

@@ -88,10 +88,10 @@ var imageAgent = (function () {
     if (o.t === 'free') { out.points = o.pts.length; return out; }
     out.x = Math.round(isLine(o.t) ? o.x1 : x); out.y = Math.round(isLine(o.t) ? o.y1 : y);
     if (isLine(o.t)) { out.x2 = Math.round(o.x2); out.y2 = Math.round(o.y2); }
-    if (isBox(o.t)) { out.width = Math.round(Math.abs(o.x2 - o.x1)); out.height = Math.round(Math.abs(o.y2 - o.y1)); }
+    if (isBox(o.t) || o.t === 'image') { out.width = Math.round(Math.abs(o.x2 - o.x1)); out.height = Math.round(Math.abs(o.y2 - o.y1)); }
     if (o.text) out.text = o.text;
     if (o.t === 'step') out.number = o.n;
-    if (o.t !== 'hide') out.color = o.line;
+    if (o.t !== 'hide' && o.t !== 'image') out.color = o.line;
     if (o.fill) out.fill = o.fill;
     return out;
   }
@@ -106,7 +106,7 @@ var imageAgent = (function () {
     if (args.text !== undefined && typeof args.text !== 'string') fail('"text" must be text.');
     var left = Math.min(o.x1, o.x2), top = Math.min(o.y1, o.y2);
     var boxW = Math.abs(o.x2 - o.x1), boxH = Math.abs(o.y2 - o.y1);
-    if (isBox(o.t)) {
+    if (isBox(o.t) || o.t === 'image') {
       var nx = x === undefined ? left : x, ny = y === undefined ? top : y;
       if (o.t === 'bubble') { o.tx += nx - left; o.ty += ny - top; }
       o.x1 = nx; o.y1 = ny;

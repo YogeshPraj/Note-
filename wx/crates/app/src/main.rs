@@ -32,6 +32,7 @@ pub use platform::scintilla as sci;
 mod panels;
 mod popups;
 mod preview;
+mod preview_export;
 mod pwdialogs;
 mod services;
 mod settings_ui;

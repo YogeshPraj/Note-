@@ -184,6 +184,8 @@ sends the user's credentials to its host.
 
 ## Threading
 
+Markdown export lives in `app/preview_export`: registered commands request a frozen snapshot from `assets/preview-export.js`; the response is tied to a tab and revision. Local html2canvas (built by `scripts/setup-assets.js` from `assets/preview-export/package-lock.json`) captures PNGs; DOCX uses the core's image-aware writer. Selectable-text PDF uses an installed Chromium browser through `platform/headless`, with self-contained HTML, network-blocking CSP, an isolated temporary profile and cleanup. Conversion and atomic file writes run under the existing progress worker. Markdown Save As retains its original DOCX behavior.
+
 wxWidgets is single-threaded: all UI is on the main thread. Work that can take long runs on a worker thread and hands
 its result back through a shared slot that the half-second timer (`wire_timers`, the Stream job) polls. Two patterns:
 

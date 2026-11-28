@@ -37,6 +37,7 @@ use crate::commands::{
     ID_WRAP, ID_XML_MIN, ID_XML_PRETTY, ID_ZOOMIN, ID_ZOOMOUT, ID_ZOOMRESET,
 };
 use crate::commands::{ID_BRAIN_CAPTURE, ID_BRAIN_EXPORT, ID_BRAIN_FOLDER, ID_BRAIN_PANEL, ID_BRAIN_SEARCH, ID_BRAIN_SELECTION, ID_BRAIN_TODAY};
+use crate::commands::{ID_PREVIEW_COPY, ID_PREVIEW_COPY_IMAGE, ID_PREVIEW_DOCX, ID_PREVIEW_PDF, ID_PREVIEW_PNG};
 use crate::sci::{self, Send};
 use crate::workspace::Workspace;
 
@@ -49,10 +50,13 @@ pub struct CommandState {
     pub has_path: bool,
     /// The active tab is a whiteboard or a picture, so the editor's text is not what the user sees (see [`needs_text`]).
     pub whiteboard: bool,
+    /// The active page is a picture; Paste adds an image without touching the hidden editor.
+    pub image: bool,
     /// A tab is docked beside the main editor, or the user is in a floating window: Dock Back has something to do.
     pub docked: bool,
     /// The active tab can become a floating window.
     pub can_float: bool,
+    pub markdown: bool,
 }
 
 impl CommandState {
@@ -64,8 +68,10 @@ impl CommandState {
             can_redo: sci.send(sci::SCI_CANREDO, 0, 0) != 0,
             has_path: ws.tabs.get(ws.active).is_some_and(|t| t.path.is_some()),
             whiteboard: ws.is_page(),
+            image: ws.is_image(),
             docked: ws.dock_side().is_some() || ws.current_float().is_some(),
             can_float: ws.can_float(ws.active),
+            markdown: !ws.is_page() && ws.preview_kind() == Some(crate::preview::Kind::Markdown),
         }
     }
 }
@@ -136,6 +142,10 @@ fn can_float(s: CommandState) -> bool {
 
 fn has_path(s: CommandState) -> bool {
     s.has_path
+}
+
+fn markdown(s: CommandState) -> bool {
+    s.markdown
 }
 
 /// One command: how it is named in menus and in the palette, its default shortcut, and when it can run.
@@ -214,7 +224,8 @@ pub fn spec(id: usize) -> Option<&'static CommandSpec> {
 /// Is command `id` allowed to run now? Text commands never run on a whiteboard; otherwise commands without a spec are
 /// always allowed.
 pub fn is_enabled(id: usize, state: CommandState) -> bool {
-    !(state.whiteboard && needs_text(id)) && spec(id).is_none_or(|s| (s.enabled)(state))
+    let image_paste = id == ID_PASTE && state.image;
+    (image_paste || !(state.whiteboard && needs_text(id))) && spec(id).is_none_or(|s| (s.enabled)(state))
 }
 
 /// Every fixed command, in table order.

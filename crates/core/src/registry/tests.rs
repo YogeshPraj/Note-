@@ -9,6 +9,14 @@ fn ids_are_unique() {
 }
 
 #[test]
+fn preview_exports_require_markdown() {
+    for id in [ID_PREVIEW_PDF, ID_PREVIEW_DOCX, ID_PREVIEW_PNG, ID_PREVIEW_COPY, ID_PREVIEW_COPY_IMAGE] {
+        assert!(!is_enabled(id, CommandState::default()));
+        assert!(is_enabled(id, CommandState { markdown: true, ..CommandState::default() }));
+    }
+}
+
+#[test]
 fn every_default_shortcut_parses() {
     for s in SPECS.iter().filter(|s| !s.shortcut.is_empty()) {
         assert!(crate::shortcuts::parse(s.shortcut).is_some(), "{}: bad shortcut {:?}", s.palette, s.shortcut);
@@ -58,6 +66,7 @@ fn file_window_and_tool_commands_still_run_on_a_whiteboard() {
     {
         assert!(is_enabled(id, wb), "{id} is blocked on a whiteboard");
     }
+
     for id in [ID_THEME, ID_PREVIEW, ID_PREFS, ID_WINDOWS, ID_ABOUT, ID_NEXT_TAB, ID_TAB_PIN] {
         assert!(!needs_text(id), "{id} should not need text");
     }
@@ -70,6 +79,17 @@ fn selection_commands_wait_for_a_selection() {
     assert!(!is_enabled(ID_COPY, none));
     assert!(is_enabled(ID_COPY, some));
     assert!(is_enabled(ID_NEW, none));
+}
+
+#[test]
+fn image_tabs_allow_paste_without_enabling_hidden_text_mutations() {
+    let image = CommandState { whiteboard: true, image: true, has_selection: true, can_undo: true, ..CommandState::default() };
+    assert!(is_enabled(ID_PASTE, image));
+    for id in [ID_CUT, ID_DELETE, ID_L_SORT_ASC, ID_UNDO] {
+        assert!(!is_enabled(id, image), "{id} must not operate on the hidden text editor");
+    }
+    assert!(!is_enabled(ID_PASTE, CommandState { image: false, ..image }));
+    assert!(is_enabled(ID_PASTE, CommandState::default()));
 }
 
 #[test]

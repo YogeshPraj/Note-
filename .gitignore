@@ -14,6 +14,8 @@
 /assets/whiteboard/whiteboard.bundle.js
 /assets/whiteboard/whiteboard.bundle.css
 /assets/whiteboard/excalidraw-fonts/
+/assets/html2canvas.min.js
+/assets/preview-export/node_modules/
 
 .env
 .DS_Store

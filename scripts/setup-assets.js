@@ -17,6 +17,16 @@ const src = path.join(proj, 'old-src');
 const step = (m) => console.log(`==> ${m}`);
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: src, stdio: 'inherit', shell: process.platform === 'win32' });
 
+const exportsDir = path.join(proj, 'assets', 'preview-export');
+const capture = path.join(exportsDir, 'node_modules', 'html2canvas', 'dist', 'html2canvas.min.js');
+if (!fs.existsSync(capture)) {
+  step('Installing bundled preview image exporter');
+  execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+    cwd: exportsDir, stdio: 'inherit', shell: process.platform === 'win32'
+  });
+}
+fs.copyFileSync(capture, path.join(proj, 'assets', 'html2canvas.min.js'));
+
 const mermaid = path.join(src, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js');
 const bundleJs = path.join(src, 'src', 'whiteboard.bundle.js');
 const bundleCss = path.join(src, 'src', 'whiteboard.bundle.css');

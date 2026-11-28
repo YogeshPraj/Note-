@@ -1,0 +1,7 @@
+{
+  "name": "notepp-preview-export",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": { "test": "node --test ../preview-export.test.cjs" },
+  "dependencies": { "html2canvas": "1.4.1" }
+}

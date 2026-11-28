@@ -14,7 +14,7 @@ use notepp_core::preview as pcore;
 use notepp_core::sci::{self};
 use notepp_core::session::{self, Session};
 use notepp_core::settings::Settings;
-use notepp_core::workspace::Workspace;
+use notepp_core::workspace::{Ui, Workspace};
 use wxdragon::event::WebViewEvents;
 use wxdragon::prelude::*;
 
@@ -142,8 +142,14 @@ impl App {
 
     /// The dispatch behind [`crate::command::execute`]: core commands first, then the registered handlers.
     pub(crate) fn dispatch_command(&mut self, id: usize) -> Result<(), AppError> {
-        if id == ID_PASTE && !self.ws.is_page() && self.paste_image() {
-            return Ok(());
+        if id == ID_PASTE {
+            if !self.ws.is_whiteboard() && self.paste_image() {
+                return Ok(());
+            }
+            if self.ws.is_image() {
+                self.ui.error("The clipboard has no image to paste.");
+                return Ok(());
+            }
         }
         // A whiteboard is saved from the page's latest scene, so ask for it first.
         let board = self.current_page();

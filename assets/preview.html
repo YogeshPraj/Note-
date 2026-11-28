@@ -10,6 +10,14 @@ body.dark { --bg:#1e1e1e; --fg:#d4d4d4; --muted:#9da5ae; --border:#3c3c3c; --cod
 html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px/1.65 "Segoe UI", system-ui, sans-serif; overflow:hidden; }
 #hdr { display:flex; align-items:center; gap:4px; height:30px; padding:0 6px 0 10px; background:var(--bar); border-bottom:1px solid var(--barborder); user-select:none; }
 #title { font-size:11px; font-weight:600; letter-spacing:.08em; opacity:.8; flex:1; }
+#exports { display:flex; gap:4px; align-items:center; }
+#exports details { position:relative; }
+#exports summary { cursor:pointer; padding:0 8px; border:1px solid var(--barborder); border-radius:3px; font-size:12px; }
+#exports .export-menu { position:absolute; right:0; top:25px; min-width:120px; padding:4px; background:var(--bar); border:1px solid var(--barborder); border-radius:3px; z-index:10; }
+#exports button { display:block; width:100%; padding:0 8px; text-align:left; font-size:12px; }
+#exports button:disabled { opacity:.5; cursor:default; }
+#export-status { font-size:11px; }
+#export-cancel { width:auto; padding:0 6px; font-size:11px; }
 button { width:24px; height:22px; padding:0; border:1px solid transparent; border-radius:3px; background:transparent; color:var(--fg); font-size:13px; cursor:pointer; }
 button:hover { background:var(--btn); }
 button.on { background:#cfe0f7; border-color:#7aa7e0; color:#000; }
@@ -139,6 +147,9 @@ body.dark .jsoneditor-poweredBy { display:none; }
 <body>
 <div id="hdr">
   <span id="title">PREVIEW</span>
+  <span id="export-status" role="status" aria-live="polite"></span>
+  <button id="export-cancel" class="hidden" title="Cancel export">Cancel</button>
+  <div id="exports" class="hidden"></div>
   <button id="zout" title="Zoom out (Ctrl+Wheel)">&minus;</button>
   <span id="zlabel" title="Reset zoom">100%</span>
   <button id="zin" title="Zoom in (Ctrl+Wheel)">+</button>
@@ -596,6 +607,7 @@ body.dark .jsoneditor-poweredBy { display:none; }
   }
 
   function drawKind(kind, payload) {
+    if (window.noteppExport) window.noteppExport.show(kind);
     if (kind === 'markdown') {
       var y = $('md').scrollTop;
       $('md').innerHTML = payload; decorate($('md')); decorateText($('md')); show('md'); $('md').scrollTop = y;

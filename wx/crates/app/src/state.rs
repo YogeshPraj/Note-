@@ -31,6 +31,8 @@ pub struct ImageState {
     pub pending: Option<(u32, u32, String)>,
     /// Whether that picture is a screen capture (the page then starts on the Freehand tool unless the user chose another).
     pub captured: bool,
+    /// An overlay paste, bound to the tab that received the command.
+    pub paste: Option<(u64, u32, u32, String)>,
 }
 
 /// The preview pane (Markdown, HTML, Mermaid, JSON, logs, HTTP).
@@ -50,6 +52,8 @@ pub struct PreviewState {
     /// Where the user left the divider, in thousandths of the width. Taking the pane away forgets the position, and a
     /// share still fits when the window has changed size by the time it comes back.
     pub share: Option<i32>,
+    pub export: Option<crate::preview_export::Pending>,
+    pub export_sequence: u64,
 }
 
 impl PreviewState {

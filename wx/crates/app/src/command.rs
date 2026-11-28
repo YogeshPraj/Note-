@@ -93,7 +93,7 @@ impl App {
             return;
         }
         // Switching between a whiteboard and a text tab greys or restores every text command, families included.
-        let tab_kind_changed = self.cmd_state.is_none_or(|old| old.whiteboard != state.whiteboard);
+        let tab_kind_changed = self.cmd_state.is_none_or(|old| old.whiteboard != state.whiteboard || old.image != state.image);
         self.cmd_state = Some(state);
         for spec in registry::state_dependent() {
             let on = registry::is_enabled(spec.id, state);

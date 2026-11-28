@@ -19,7 +19,8 @@ for ws in . wx; do
   step "test ($ws)";   (cd "$ws" && cargo test) || fail=1
 done
 step "whiteboard"; (cd whiteboard && node --test tree/model.test.js agent/shapes.test.js) || fail=1
-step "picture agent"; node --test assets/imageagent.test.js || fail=1
+step "picture"; node --test assets/imageagent.test.js assets/imageeditor.test.cjs || fail=1
+step "preview export"; node --test assets/preview-export.test.cjs || fail=1
 step "architecture"; bash scripts/check-architecture.sh || fail=1
 
 [ "$fail" -eq 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"

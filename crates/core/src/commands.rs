@@ -245,6 +245,11 @@ pub const ID_ENC_LOCK: usize = 3344;
 pub const ID_PW_TOOLBAR: usize = 3345;
 pub const ID_MCP_STOP: usize = 3346;
 pub const ID_MCP_LOG: usize = 3347;
+pub const ID_PREVIEW_PDF: usize = 3390;
+pub const ID_PREVIEW_DOCX: usize = 3391;
+pub const ID_PREVIEW_PNG: usize = 3392;
+pub const ID_PREVIEW_COPY: usize = 3393;
+pub const ID_PREVIEW_COPY_IMAGE: usize = 3394;
 // Brain (docs/brain-plan.md).
 pub const ID_BRAIN_CAPTURE: usize = 3360;
 pub const ID_BRAIN_SELECTION: usize = 3361;

@@ -37,6 +37,12 @@ Copy-Item $exe (Join-Path $dist 'notepp.exe')
 Copy-Item $wbSrc (Join-Path $dist 'whiteboard') -Recurse
 
 $loader = Join-Path $proj 'wx\target\release\WebView2Loader.dll'
+if (-not (Test-Path $loader)) {
+    # On a clean build the app's build script can run before wxWidgets produces its loader.
+    $builtLoader = Join-Path $proj 'wx\target\release\wxwidgets_cmake_build\lib\gcc_x64_lib\WebView2Loader.dll'
+    if (-not (Test-Path $builtLoader)) { throw "Missing wxWidgets WebView2 loader: $builtLoader" }
+    Copy-Item -LiteralPath $builtLoader -Destination $loader -ErrorAction Stop
+}
 if (-not (Test-Path $loader)) { throw "Missing $loader" }
 $signature = Get-AuthenticodeSignature $loader
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') { throw "$loader is not signed by Microsoft" }

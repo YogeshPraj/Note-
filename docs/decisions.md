@@ -4,6 +4,7 @@ One line per decision made without asking. ("Standing decisions" below refers to
 which was not kept in the repository; its outcome is `docs/architecture.md`.)
 
 - Markdown preview export uses `preview_export` in the app and a separate `assets/preview-export` npm manifest, rather than adding packages to the legacy shell. Chrome is preferred when both it and Edge are installed because its headless process lifecycle was reliable in local validation.
+- Windows packaging copies the WebView2 loader from the completed wxWidgets build if the profile copy is absent: a clean runner can execute the app build script before that DLL exists; signature and clean-start checks still apply.
 
 | Date | Decision | Reason |
 |---|---|---|

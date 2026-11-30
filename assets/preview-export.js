@@ -7,6 +7,68 @@
   let busy = false;
   let cancelled = false;
   let enabled = false;
+  let printId = null;
+
+  function finishPdf(id) {
+    if (printId !== id) return true;
+    const wasCancelled = cancelled;
+    document.getElementById('print-export')?.remove();
+    printId = null;
+    reset();
+    return wasCancelled;
+  }
+  function reset() {
+    busy = false;
+    document.querySelectorAll('#exports button').forEach(b => { b.disabled = false; });
+    document.getElementById('export-status').textContent = '';
+    document.getElementById('export-cancel').classList.add('hidden');
+  }
+  function printSvg(svg, suffix) {
+    // SVG references must not resolve into the hidden live preview's duplicate IDs.
+    const nodes = [svg, ...svg.querySelectorAll('*')];
+    const ids = new Map(nodes.filter(node => node.id).map(node => [node.id, node.id + suffix]));
+    const references = text => text.replace(/url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g,
+      (match, quote, id) => ids.has(id) ? 'url(#' + ids.get(id) + ')' : match);
+    for (const node of nodes) {
+      for (const attribute of [...node.attributes]) {
+        let value = references(attribute.value);
+        if (attribute.localName === 'href' && ids.has(value.slice(1)) && value.startsWith('#')) {
+          value = '#' + ids.get(value.slice(1));
+        }
+        node.setAttribute(attribute.name, value);
+      }
+      if (node.id) node.id = ids.get(node.id);
+      if (node.tagName.toLowerCase() === 'style') {
+        let css = references(node.textContent);
+        for (const [id, replacement] of [...ids].sort((a, b) => b[0].length - a[0].length)) {
+          const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          css = css.replace(new RegExp('#' + escaped + '(?![\\w-])', 'g'), '#' + replacement);
+        }
+        node.textContent = css;
+      }
+    }
+    svg.style.width = svg.viewBox.baseVal.width + 'px';
+    svg.style.height = 'auto'; svg.style.maxWidth = '100%';
+  }
+  async function preparePdf(original, request) {
+    if (original.querySelectorAll('img').length !== request.sources.length) {
+      throw new Error('Preview image list changed; refresh and retry.');
+    }
+    const host = document.createElement('div'); host.id = 'print-export';
+    const clone = original.cloneNode(true);
+    clone.querySelectorAll('.tb, .ln').forEach(node => node.remove());
+    const originals = [...original.querySelectorAll('img')];
+    for (const [index, image] of [...clone.querySelectorAll('img')].entries()) {
+      image.src = 'data:image/png;base64,' + imagePng(originals[index]);
+      image.removeAttribute('srcset');
+    }
+    clone.querySelectorAll('.mermaid svg').forEach((svg, index) => printSvg(svg, '-print-' + request.id + '-' + index));
+    host.appendChild(clone); document.body.appendChild(host);
+    printId = request.id;
+    await Promise.all([...clone.querySelectorAll('img')].map(image => image.decode()));
+    document.getElementById('export-status').textContent = 'Printing PDF...';
+    return { printReady: true };
+  }
 
   function dimensions(width, height) {
     width = Math.ceil(width); height = Math.ceil(height);
@@ -106,6 +168,7 @@
     const original = document.querySelector('#md:not(.hidden), #mm:not(.hidden)');
     if (!original) throw new Error('Markdown preview is not ready.');
     await ready(original);
+    if (request.action === 'pdf') return preparePdf(original, request);
     const clone = original.cloneNode(true);
     copyStyles(original, clone);
     const width = Math.max(800, original.clientWidth);
@@ -164,12 +227,10 @@
       check();
       post({ id: request.id, ...data });
     } catch (error) {
+      finishPdf(request.id);
       post({ id: request.id, error: error.message || String(error) });
     } finally {
-      busy = false;
-      document.querySelectorAll('#exports button').forEach(b => { b.disabled = false; });
-      document.getElementById('export-status').textContent = '';
-      document.getElementById('export-cancel').classList.add('hidden');
+      if (printId === null) reset();
     }
   }
   function post(data) { root.ipc.postMessage('preview-export:' + JSON.stringify(data)); }
@@ -209,7 +270,9 @@
     document.getElementById('exports').classList.toggle('hidden', !enabled || (kind !== 'markdown' && kind !== 'mermaid'));
   }
   root.noteppExport = {
-    capture, configure, show, cancel: () => { cancelled = true; }, dimensions,
+    capture, configure, show, finishPdf,
+    cancelPdf: id => { if (printId === id) cancelled = true; },
+    cancel: () => { cancelled = true; }, dimensions,
     setEnabled: value => { enabled = value; if (!value) document.getElementById('exports').classList.add('hidden'); },
   };
   if (typeof module !== 'undefined') module.exports = { dimensions };

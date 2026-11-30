@@ -8,6 +8,7 @@
 //! Raw handles and Win32 calls need integer casts, so the cast lints are allowed in this module (and its children) only.
 #![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
+pub mod web_pdf;
 #[cfg(windows)]
 mod windows;
 

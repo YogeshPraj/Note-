@@ -56,6 +56,30 @@ fn a_markdown_tab_is_saved_as_a_word_file_and_the_word_file_opens_as_markdown() 
 }
 
 #[test]
+fn an_already_chosen_destination_saves_without_another_picker() {
+    let dir = std::env::temp_dir().join(format!("npp_chosen_save_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ws = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
+    ws.new_tab();
+    let md = dir.join("chosen.md");
+    ws.tabs[ws.active].forced_dirty = true;
+    assert!(ws.save_as_to(&NoUi, md.clone()));
+    assert!(md.exists());
+    assert_eq!(ws.tabs[ws.active].path.as_ref(), Some(&md));
+    assert_eq!(ws.tabs[ws.active].lang, "markdown");
+    assert!(!ws.is_dirty(ws.active));
+
+    ws.tabs[ws.active].forced_dirty = true;
+    let docx = dir.join("chosen.docx");
+    assert!(!ws.save_as_to(&NoUi, docx.clone()));
+    assert_eq!(ws.exported.as_ref(), Some(&docx));
+    assert!(docx.exists());
+    assert_eq!(ws.tabs[ws.active].path.as_ref(), Some(&md));
+    assert!(ws.is_dirty(ws.active));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_file_that_is_not_a_word_file_does_not_open() {
     let dir = std::env::temp_dir().join(format!("npp_word_b_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);

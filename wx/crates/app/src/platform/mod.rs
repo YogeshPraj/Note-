@@ -7,7 +7,6 @@ use std::path::Path;
 
 use notepp_core::edit::{self, DateTime};
 
-pub(crate) mod headless;
 pub mod scintilla;
 #[cfg(unix)]
 mod unix;

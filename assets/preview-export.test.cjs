@@ -14,7 +14,7 @@ test('single-image exports reject unsafe or oversized canvas dimensions', () => 
   }
 });
 
-test('rendered Markdown exports full-height PNG, editable PDF HTML and diagram images', {
+test('rendered exports preserve print pagination, frozen content and existing image/copy paths', {
   skip: !process.env.NOTEPP_TEST_BROWSER,
   timeout: 90000,
 }, async () => {
@@ -43,13 +43,37 @@ test('rendered Markdown exports full-height PNG, editable PDF HTML and diagram i
         const content = '<h1>Selectable heading</h1><p><strong>Editable text</strong></p>' +
           '<img src="' + cv.toDataURL() + '" alt="red sample">' +
           '<pre class="mermaid">graph LR\\n A[Client]-->|Token|B[API]</pre>' +
-          '<table><tr><th>Permission</th></tr><tr><td>access_as_user</td></tr></table>' +
+          '<table><thead><tr><th>Permission</th><th>Description</th></tr></thead><tbody>' +
+          Array.from({length:36}, (_,i) => '<tr><td>ROW' + i + '</td><td>' +
+            'Review text about formatting and content. '.repeat(12) + ' END' + i + '</td></tr>').join('') +
+          '</tbody></table><h2>AFTER_TABLE_HEADING</h2>' +
           Array.from({length:45}, (_,i) => '<p>Paragraph ' + i + '</p>').join('') +
+          '<p>Café Ελληνικά Русский हिन्दी 中文 ✅ ❌ 🟡</p>' +
           '<p>FULL DOCUMENT END</p>';
         window.np.render('markdown', content);
         document.getElementById('md').scrollTop = 500;
         for (const action of ['pdf','docx','png','clipboard']) {
           await window.noteppExport.capture({id:window.exportReplies.length + 1, action, sources:['sample.png']});
+          if (action === 'pdf') {
+            const snapshot = document.getElementById('print-export');
+            if (!snapshot || snapshot.querySelector('.tb')) throw new Error('Invalid print-only snapshot');
+            if (snapshot.querySelector('.cw').style.height) throw new Error('Screen height frozen in print copy');
+            const svg = snapshot.querySelector('svg');
+            for (const node of svg.querySelectorAll('[marker-end]')) {
+              const id = node.getAttribute('marker-end').match(/#([^)]*)/)[1];
+              if (!svg.querySelector('[id="' + id + '"]')) throw new Error('Print arrow refers to hidden preview');
+            }
+            document.querySelector('#md > h1').textContent = 'LIVE CHANGE';
+            if (!snapshot.textContent.includes('Selectable heading')) throw new Error('Print snapshot was not frozen');
+            document.querySelector('#md > h1').textContent = 'Selectable heading';
+            await window.noteppExport.capture({id:99, action:'pdf', sources:['sample.png']});
+            if (!window.exportReplies.pop().error.includes('running')) throw new Error('Concurrent print accepted');
+            window.noteppExport.finishPdf(99);
+            if (!document.getElementById('print-export')) throw new Error('Stale completion removed current snapshot');
+            window.noteppExport.cancelPdf(99);
+            if (window.noteppExport.finishPdf(1) !== false) throw new Error('Stale cancellation affected active print');
+            if (document.getElementById('print-export')) throw new Error('Print snapshot was not released');
+          }
         }
         const results = window.exportReplies;
         const pngReply = results.find(r => r.png);
@@ -62,9 +86,16 @@ test('rendered Markdown exports full-height PNG, editable PDF HTML and diagram i
         const pixels = ctx.getImageData(0,0,diagramImage.width,diagramImage.height).data;
         let darkPixels = 0;
         for (let i=0;i<pixels.length;i+=4) if(pixels[i]<100 && pixels[i+1]<100 && pixels[i+2]<100) darkPixels++;
-        output.textContent = JSON.stringify({results, pngWidth, pngHeight, darkPixels,
+        output.textContent = JSON.stringify({results:results.slice(), pngWidth, pngHeight, darkPixels,
           scrollTop:document.getElementById('md').scrollTop,
           visible:!document.getElementById('exports').classList.contains('hidden')});
+        const tall = '<table><thead><tr><th>Task</th><th>Comment</th></tr></thead><tbody><tr><td>TALL_START</td><td>' +
+          Array.from({length:300}, (_,i) => 'SEGMENT' + i + ' explanation text ').join('') +
+          ' TALL_END</td></tr></tbody></table>';
+        window.np.render('markdown', content.replace('<p>FULL DOCUMENT END</p>', tall + '<p>FULL DOCUMENT END</p>'));
+        await window.noteppExport.capture({id:100, action:'pdf', sources:['sample.png']});
+        if (window.exportReplies.at(-1).error) throw new Error(window.exportReplies.at(-1).error);
+        window.pdfReady = true;
       } catch(error) { output.textContent = JSON.stringify({failure:error.message}); }
     })();`;
     const bodyEnd = html.lastIndexOf('</body>');
@@ -80,6 +111,7 @@ test('rendered Markdown exports full-height PNG, editable PDF HTML and diagram i
     const exited = new Promise(resolve => browser.once('exit', resolve));
     let socket;
     let data;
+    let printed;
     try {
       const activePort = path.join(directory, 'profile', 'DevToolsActivePort');
       const deadline = Date.now() + 60000;
@@ -101,21 +133,45 @@ test('rendered Markdown exports full-height PNG, editable PDF HTML and diagram i
         const callback = waiting.get(message.id);
         if (callback) { waiting.delete(message.id); callback(message); }
       };
-      const evaluate = expression => new Promise((resolve, reject) => {
+      const request = (method, params) => new Promise((resolve, reject) => {
         const callId = ++id;
         waiting.set(callId, reply => {
           if (reply.error || reply.result.exceptionDetails) reject(new Error(JSON.stringify(reply)));
-          else resolve(reply.result.result.value);
+          else resolve(reply.result);
         });
-        socket.send(JSON.stringify({ id: callId, method: 'Runtime.evaluate',
-          params: { expression, awaitPromise: true, returnByValue: true } }));
+        socket.send(JSON.stringify({ id: callId, method, params }));
       });
+      const evaluate = async expression => (await request('Runtime.evaluate',
+        {expression, awaitPromise:true, returnByValue:true})).result.value;
       while (true) {
         const raw = await evaluate("document.getElementById('export-test-result')?.textContent || ''");
         if (raw) { data = JSON.parse(raw); break; }
         assert(Date.now() < deadline, 'export rendering timeout');
         await new Promise(resolve => setTimeout(resolve, 100));
       }
+      assert(!data.failure, data.failure);
+      while (!await evaluate('window.pdfReady === true')) {
+        assert(Date.now() < deadline, 'print snapshot readiness timeout');
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      await request('Emulation.setEmulatedMedia', {media:'print'});
+      const layout = await evaluate(`(() => {
+        const host = document.getElementById('print-export');
+        return {shown:getComputedStyle(host).display, header:getComputedStyle(document.getElementById('hdr')).display,
+          position:getComputedStyle(host.firstElementChild).position,
+          overflow:getComputedStyle(host.querySelector('.sc')).overflow,
+          text:host.innerText};
+      })()`);
+      assert.equal(layout.shown, 'block');
+      assert.equal(layout.header, 'none');
+      assert.equal(layout.position, 'static');
+      assert.equal(layout.overflow, 'visible');
+      assert(layout.text.includes('SEGMENT299') && layout.text.includes('FULL DOCUMENT END'));
+      printed = Buffer.from((await request('Page.printToPDF', {preferCSSPageSize:true, printBackground:true})).data, 'base64');
+      assert(printed.subarray(0, 5).toString() === '%PDF-');
+      await evaluate('window.noteppExport.cancelPdf(100)');
+      assert.equal(await evaluate('window.noteppExport.finishPdf(100)'), true, 'cancellation must prevent the native save');
+      assert(await evaluate("document.getElementById('print-export') === null"));
       socket.send(JSON.stringify({ id: ++id, method: 'Browser.close' }));
       await exited;
     } finally {
@@ -131,15 +187,15 @@ test('rendered Markdown exports full-height PNG, editable PDF HTML and diagram i
     assert(data.scrollTop > 0, 'capture must not reset preview scroll');
     assert(data.visible);
     const pdf = data.results[0];
-    assert(pdf.html.includes('Selectable heading') && pdf.html.includes('FULL DOCUMENT END'));
-    assert(!pdf.html.includes('class="tb"'), 'hover controls must not be exported');
+    assert.equal(pdf.printReady, true);
+    assert.equal(pdf.html, undefined, 'PDF must use the existing WebView, not a second HTML renderer');
     const docx = data.results[1];
     assert.equal(docx.images.length, 2);
     assert(docx.images.every(i => Buffer.from(i.png, 'base64').subarray(1, 4).toString() === 'PNG'));
     assert(data.results[3].text.includes('FULL DOCUMENT END'));
-    console.log('Verified full-document capture, embedded image/diagram PNGs, HTML text and preserved scroll.');
+    console.log('Verified native-print snapshot, Chromium print output, existing PNG/DOCX/copy paths and preserved scroll.');
     if (process.env.NOTEPP_TEST_EXPORT_DIR) {
-      fs.writeFileSync(path.join(process.env.NOTEPP_TEST_EXPORT_DIR, 'preview-export.html'), pdf.html);
+      fs.writeFileSync(path.join(process.env.NOTEPP_TEST_EXPORT_DIR, 'preview-export.pdf'), printed);
       fs.writeFileSync(path.join(process.env.NOTEPP_TEST_EXPORT_DIR, 'preview-export.png'), Buffer.from(data.results[2].png, 'base64'));
     }
   } finally {

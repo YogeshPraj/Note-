@@ -224,7 +224,7 @@ fn dedent(stc: &StyledTextCtrl, s: &WxSci, pos: i32, ch: char) -> bool {
 
 /// Wire the aids to `stc`.
 pub(crate) fn wire(stc: &StyledTextCtrl) {
-    WxSci::of(stc).send(sci::SCI_INDICSETSTYLE, MARK, INDIC_HIDDEN as isize);
+    WxSci::of(stc).send(sci::SCI_INDICSETSTYLE, MARK, crate::platform::wx::to_isize(INDIC_HIDDEN));
     let s = *stc;
     stc.on_char(move |e| on_char(&s, &e));
     // The editor turns Enter into a command on the key-down, so no character event follows: take it here.

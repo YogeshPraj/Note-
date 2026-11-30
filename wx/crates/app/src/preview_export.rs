@@ -2,6 +2,9 @@
 
 mod payload;
 mod pdf;
+mod save_as;
+
+pub(crate) use save_as::run as save_as;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -80,6 +83,10 @@ pub(crate) fn configure(view: &crate::widgets::web_pane::WebPane) {
 }
 
 pub(crate) fn start(shared: &Shared, id: usize) {
+    start_at(shared, id, None);
+}
+
+fn start_at(shared: &Shared, id: usize, destination: Option<PathBuf>) {
     let Some(action) = Action::of(id) else { return };
     let (frame, title, protected) = {
         let app = shared.borrow();
@@ -91,7 +98,7 @@ pub(crate) fn start(shared: &Shared, id: usize) {
     if protected && !ask::yes_no(&frame, "Export protected document", "This copies decrypted content outside the protected document. Continue?", true) {
         return;
     }
-    let destination = match pick_destination(&frame, &title, action) {
+    let destination = match destination.map_or_else(|| pick_destination(&frame, &title, action), |path| Ok(Some(path))) {
         Ok(path) => path,
         Err(Error::Cancelled) => return,
         Err(e) => return report(shared, &e),
@@ -197,7 +204,11 @@ pub(crate) fn finish(shared: &Shared, raw: &str) {
         )
     };
     if !current {
+        shared.borrow().view.eval(&format!("window.noteppExport.finishPdf({})", pending.id));
         return report(shared, &Error::Request("The document changed during capture. Export it again.".into()));
+    }
+    if pending.action == Action::Pdf {
+        return finish_pdf(shared, pending, &reply);
     }
     if pending.action == Action::Clipboard {
         let result = payload::copy_html(owner, &reply);
@@ -221,13 +232,29 @@ pub(crate) fn finish(shared: &Shared, raw: &str) {
 
 type Picture = (u32, u32, Vec<u8>);
 
+fn finish_pdf(shared: &Shared, pending: Pending, reply: &payload::Reply) {
+    let (view, frame) = {
+        let app = shared.borrow();
+        (app.view.clone(), app.frame)
+    };
+    if !reply.print_ready {
+        view.eval(&format!("window.noteppExport.finishPdf({})", pending.id));
+        return report(shared, &payload::missing("print snapshot"));
+    }
+    let Some(destination) = pending.destination else {
+        view.eval(&format!("window.noteppExport.finishPdf({})", pending.id));
+        return report(shared, &payload::missing("destination"));
+    };
+    let app = shared.clone();
+    crate::widgets::defer::later(&frame, move || pdf::export(&app, pending.id, destination));
+}
+
 fn build(pending: Pending, reply: &payload::Reply, p: &progress::Progress) -> Result<Option<Picture>, Error> {
     if p.cancelled() {
         return Err(Error::Cancelled);
     }
     p.set(20, "Rendering document...");
     let bytes = match pending.action {
-        Action::Pdf => pdf::render(reply.html.as_deref().ok_or_else(|| payload::missing("HTML"))?, p)?,
         Action::Docx => {
             let images = reply.embedded_images()?;
             notepp_core::docx::from_markdown_with_images(&pending.source, &images)?
@@ -240,7 +267,7 @@ fn build(pending: Pending, reply: &payload::Reply, p: &progress::Progress) -> Re
             }
             bytes
         }
-        Action::Clipboard => return Err(payload::missing("export action")),
+        Action::Clipboard | Action::Pdf => return Err(payload::missing("export action")),
     };
     if p.cancelled() {
         return Err(Error::Cancelled);

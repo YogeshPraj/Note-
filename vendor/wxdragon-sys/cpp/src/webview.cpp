@@ -12,6 +12,7 @@
 #include "wx/webview.h"
 #include "wx/mstream.h"
 #include "wx/filesys.h"
+#include "webview_pdf.h"
 
 // Custom scheme handler that bridges wxWebViewHandler::GetFile to a Rust callback.
 // We override GetFile rather than StartRequest because the base StartRequest
@@ -448,6 +449,21 @@ wxd_WebView_Print(wxd_WebView_t* self)
     wxWebView* webview = (wxWebView*)self;
     if (webview)
         webview->Print();
+}
+
+WXD_EXPORTED void
+wxd_WebView_PrintToPDF(wxd_WebView_t* self, const char* path,
+                      wxd_WebViewPdf_Callback callback, void* userdata)
+{
+    wxWebView* webview = (wxWebView*)self;
+    if (!webview || !path)
+    {
+        callback(0, userdata);
+        return;
+    }
+    auto* request = new WxdPdfRequest(webview, callback, userdata);
+    if (!webview->PrintToPDF(wxString::FromUTF8(path)))
+        request->Finish(0);
 }
 
 // Context Menu & Dev Tools

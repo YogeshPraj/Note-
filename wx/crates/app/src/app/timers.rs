@@ -44,6 +44,10 @@ pub(super) fn wire_timers(app: &Shared, frame: Frame) {
     });
     ticker.start(base, false);
     std::mem::forget(ticker);
+    wire_close(app, frame);
+}
+
+fn wire_close(app: &Shared, frame: Frame) {
     // The close button sends the window to the tray (the session is saved first: if the program is then ended from
     // outside, nothing is lost). Ending it for real saves the session too; unsaved text comes back next time.
     let a = app.clone();

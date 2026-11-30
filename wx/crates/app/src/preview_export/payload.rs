@@ -8,7 +8,7 @@ use serde_json::Value;
 pub(super) struct Reply {
     pub id: u64,
     pub error: Option<String>,
-    pub html: Option<String>,
+    pub print_ready: bool,
     fragment: Option<String>,
     text: Option<String>,
     png: Option<String>,
@@ -32,7 +32,11 @@ impl Reply {
         Ok(Self {
             id: value["id"].as_u64().ok_or_else(|| missing("request id"))?,
             error: string(&value, "error")?,
-            html: string(&value, "html")?,
+            print_ready: match value.get("printReady") {
+                None => false,
+                Some(Value::Bool(ready)) => *ready,
+                Some(_) => return Err(missing("print readiness")),
+            },
             fragment: string(&value, "fragment")?,
             text: string(&value, "text")?,
             png: string(&value, "png")?,

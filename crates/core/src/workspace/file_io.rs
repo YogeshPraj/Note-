@@ -102,26 +102,6 @@ impl<S: Send> Workspace<S> {
         }
     }
 
-    pub fn save_as(&mut self, ui: &dyn Ui) -> bool {
-        let t = &self.tabs[self.active];
-        let suggested = match t.kind {
-            TabKind::Whiteboard if !t.title.contains('.') => format!("{}.excalidraw", t.title),
-            TabKind::Image => t.path.as_ref().map_or_else(|| t.title.clone(), |p| p.to_string_lossy().into_owned()),
-            _ => t.title.clone(),
-        };
-        let picked = if t.kind == TabKind::Image { ui.pick_save_image(&suggested) } else { ui.pick_save(&suggested) };
-        let Some(mut p) = picked else { return false };
-        if self.is_image() {
-            p = crate::image::png_path(&p);
-        }
-        if self.tabs[self.active].kind == TabKind::Text && crate::docx::is_docx_path(&p) {
-            // A Word file is an export: the tab keeps its own file and stays as it is.
-            self.exported = self.export_to(ui, &p);
-            return false;
-        }
-        self.write_and_adopt(ui, p)
-    }
-
     /// Write the active tab to another file, leaving the tab itself untouched.
     pub fn save_copy_as(&mut self, ui: &dyn Ui) -> Option<PathBuf> {
         let t = &self.tabs[self.active];
@@ -137,7 +117,7 @@ impl<S: Send> Workspace<S> {
     }
 
     /// Write the active tab to p as it would be saved there, leaving the tab itself untouched.
-    fn export_to(&mut self, ui: &dyn Ui, p: &Path) -> Option<PathBuf> {
+    pub(super) fn export_to(&mut self, ui: &dyn Ui, p: &Path) -> Option<PathBuf> {
         let bytes = self.bytes_for(ui, p)?;
         match files::atomic_write(p, &bytes) {
             Ok(()) => Some(p.to_path_buf()),

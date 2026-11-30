@@ -24,9 +24,11 @@ Behavior follows long-established editor conventions; visuals follow Windows Flu
 ## Markdown preview export
 
 - The preview header has **Export** (PDF, DOCX, PNG) and **Copy** (Clipboard, As Image) dropdowns, available only for Markdown. Their actions are registered commands and can be rebound.
+- On a Markdown document, **File > Save As** also offers PDF, DOCX and PNG in its file-type dropdown. These use the same preview exports without a second save dialog, opening the preview if needed. Ordinary Markdown/text destinations still save and rename the document normally; export destinations leave its filename and unsaved state unchanged.
 - Exports use the complete document, not the visible scroll area, and never rename or change the Markdown tab. A document changed during capture must be exported again.
-- PDF is selectable-text output from installed Edge, Chrome or Chromium in headless mode with a separate temporary profile. DOCX has editable text plus embedded images/diagrams. Clipboard copies HTML with plain text; As Image copies a bitmap.
+- PDF is selectable-text output from the existing embedded web view, including its rendered diagrams and font support; no separately installed browser is required. Print layout excludes preview controls and scrolling/zoom, and lets tables flow across pages. DOCX has editable text plus embedded images/diagrams. Clipboard copies HTML with plain text; As Image copies a bitmap.
 - Capturing shows status and Cancel; file conversion/writing runs with progress and cancellation. Missing images, invalid diagrams, cross-origin capture restrictions and oversized images are errors, not partial success. Protected content needs confirmation before copying/exporting.
+- Cancelling PDF export prevents the destination from being written. Native printing may finish internally before its temporary files and frozen print snapshot are released; another capture waits for that completion.
 
 ## Picture paste
 

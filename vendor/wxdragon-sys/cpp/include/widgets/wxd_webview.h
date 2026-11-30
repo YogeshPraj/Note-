@@ -68,6 +68,10 @@ WXD_EXPORTED void wxd_WebView_SetEditable(wxd_WebView_t* self, bool enable);
 
 // Printing
 WXD_EXPORTED void wxd_WebView_Print(wxd_WebView_t* self);
+// Called exactly once: 1 = saved, 0 = failed, -1 = view destroyed.
+typedef void (*wxd_WebViewPdf_Callback)(int status, void* userdata);
+WXD_EXPORTED void wxd_WebView_PrintToPDF(wxd_WebView_t* self, const char* path,
+                                        wxd_WebViewPdf_Callback callback, void* userdata);
 
 // Context Menu & Dev Tools
 WXD_EXPORTED void wxd_WebView_EnableContextMenu(wxd_WebView_t* self, bool enable);

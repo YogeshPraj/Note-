@@ -80,6 +80,29 @@ body.dark { --c-kw:#ff7b72; --c-str:#a5d6ff; --c-num:#79c0ff; --c-com:#8b949e; -
 pre.mermaid { overflow:auto; }
 pre.mermaid.pan { cursor:grab; }
 pre.mermaid.pan:active { cursor:grabbing; }
+#print-export { display:none; }
+@media print {
+  @page { size:A4; margin:15mm; }
+  html, body { height:auto!important; overflow:visible!important; print-color-adjust:exact; }
+  body > * { display:none!important; }
+  body > #print-export { display:block!important; }
+  #print-export > #md, #print-export > #mm {
+    position:static!important; inset:auto!important; height:auto!important; max-height:none!important;
+    width:auto!important; padding:0!important; overflow:visible!important; zoom:1!important;
+  }
+  #print-export .cw, #print-export .sc, #print-export pre, #print-export .math-display {
+    height:auto!important; max-height:none!important; overflow:visible!important;
+  }
+  #print-export .cw { break-inside:auto; }
+  #print-export table { width:100%; table-layout:auto; break-inside:auto; }
+  #print-export th, #print-export td { overflow-wrap:break-word; }
+  #print-export thead { display:table-header-group; }
+  #print-export tr { break-inside:avoid; }
+  #print-export pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+  #print-export pre.mermaid { white-space:normal; break-inside:avoid; }
+  #print-export img, #print-export svg { max-width:100%!important; max-height:250mm; height:auto!important; break-inside:avoid; }
+  #print-export h1, #print-export h2, #print-export h3 { break-after:avoid; }
+}
 #md pre.mermaid { background:transparent; }
 .merr { color:#c00; font:12px Consolas, monospace; white-space:pre-wrap; text-align:left; }
 #http { position:absolute; inset:0; overflow:auto; padding:0; }

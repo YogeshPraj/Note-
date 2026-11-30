@@ -1,93 +1,110 @@
-//! Self-contained HTML to selectable-text PDF, through an installed browser in headless mode.
+//! Native asynchronous web-view printing, followed by an atomic save on the worker.
 
-use std::path::Path;
-use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
 
-use crate::widgets::progress::Progress;
 use notepp_core::error::Error;
+use wxdragon::prelude::*;
 
-pub(super) fn render(html: &str, progress: &Progress) -> Result<Vec<u8>, Error> {
-    let mut browser =
-        crate::platform::headless::browser().ok_or_else(|| Error::Request("PDF export needs an installed Edge, Chrome or Chromium browser.".into()))?;
+use crate::app::Shared;
+use crate::widgets::{progress, web_pane::WebPane};
+
+#[derive(Debug)]
+struct Temporary {
+    directory: PathBuf,
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_dir_all(&self.directory) {
+            crate::app::trace(0, &format!("Cannot remove temporary PDF files at {}: {error}", self.directory.display()));
+        }
+    }
+}
+
+pub(super) fn export(shared: &Shared, id: u64, destination: PathBuf) {
+    let (view, frame) = {
+        let app = shared.borrow();
+        (app.view.clone(), app.frame)
+    };
+    let temporary = match temporary() {
+        Ok(temporary) => temporary,
+        Err(error) => {
+            view.eval(&format!("window.noteppExport.finishPdf({id})"));
+            return super::report(shared, &error);
+        }
+    };
+    let output = temporary.directory.join("document.pdf");
+    let expired = Rc::new(Cell::new(false));
+    let timeout = timeout(shared, &view, id, &expired);
+    let app = Rc::downgrade(shared);
+    let page = view.clone();
+    ui_kit::native::web_pdf::start(&view, &output, move |status| {
+        drop(timeout);
+        // Never run script or enter a modal loop inside a WebView2 callback.
+        crate::widgets::defer::later(&frame, move || {
+            if let Some(shared) = app.upgrade() {
+                complete(&shared, &page, id, status, &destination, &temporary, expired.get());
+            }
+        });
+    });
+}
+
+fn timeout(shared: &Shared, view: &WebPane, id: u64, expired: &Rc<Cell<bool>>) -> Timer<Frame> {
+    let timer = Timer::new(&shared.borrow().frame);
+    let app = Rc::downgrade(shared);
+    let page = view.clone();
+    let expired = expired.clone();
+    timer.on_tick(move |_| {
+        expired.set(true);
+        page.eval(&format!("window.noteppExport.cancelPdf({id})"));
+        if let Some(app) = app.upgrade() {
+            super::report(&app, &Error::Timeout(60));
+        }
+    });
+    timer.start(60_000, true);
+    timer
+}
+
+fn complete(shared: &Shared, page: &WebPane, id: u64, status: i32, destination: &std::path::Path, temporary: &Temporary, expired: bool) {
+    if status == -1 {
+        return super::report(shared, &Error::Request("The PDF renderer closed before printing completed.".into()));
+    }
+    let cancelled = page.run_script(&format!("window.noteppExport.finishPdf({id})")).and_then(|value| serde_json::from_str::<bool>(&value).ok());
+    if expired || cancelled == Some(true) {
+        return;
+    }
+    if status != 1 || cancelled.is_none() {
+        return super::report(shared, &Error::Request("The embedded web view could not complete PDF printing.".into()));
+    }
+    let frame = shared.borrow().frame;
+    let output = temporary.directory.join("document.pdf");
+    let destination = destination.to_path_buf();
+    match progress::run(&frame, "Export Markdown", "Saving PDF...", move |p| save(&output, &destination, p)) {
+        Some(Ok(())) => super::notify(shared, Ok(())),
+        Some(Err(Error::Cancelled)) | None => {}
+        Some(Err(error)) => super::report(shared, &error),
+    }
+}
+
+fn temporary() -> Result<Temporary, Error> {
     let suffix = notepp_core::mcp::access::random_hex::<16>()?;
     let directory = std::env::temp_dir().join(format!("notepp-export-{suffix}"));
-    std::fs::create_dir(&directory).map_err(|e| io(&e))?;
-    let result = print(&mut browser, html, &directory, progress);
-    let cleaned = std::fs::remove_dir_all(&directory).map_err(|e| Error::Io(format!("Cannot remove temporary PDF files at {}: {e}", directory.display())));
-    match (result, cleaned) {
-        (result, Ok(())) => result,
-        (Ok(_), Err(e)) => Err(e),
-        (Err(original), Err(cleanup)) => Err(Error::Io(format!("{original}\n{cleanup}"))),
-    }
+    std::fs::create_dir(&directory).map_err(|error| Error::Io(error.to_string()))?;
+    Ok(Temporary { directory })
 }
 
-fn print(browser: &mut std::process::Command, html: &str, directory: &Path, progress: &Progress) -> Result<Vec<u8>, Error> {
-    let input = directory.join("document.html");
-    let output = directory.join("document.pdf");
-    let html = html.replacen(
-        "<head>",
-        "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:;\">",
-        1,
-    );
-    std::fs::write(&input, html).map_err(|e| io(&e))?;
-    let diagnostics = std::fs::File::create(directory.join("renderer.log")).map_err(|e| io(&e))?;
-    browser.args([
-        "--headless",
-        "--disable-gpu",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-extensions",
-        "--disable-sync",
-        "--disable-background-networking",
-        "--disable-component-update",
-        "--disable-breakpad",
-        "--disable-crash-reporter",
-        "--disable-domain-reliability",
-        "--no-pdf-header-footer",
-    ]);
-    browser.arg(format!("--user-data-dir={}", directory.join("profile").display()));
-    browser.arg(format!("--print-to-pdf={}", output.display()));
-    browser.arg(file_url(&input));
-    browser.stdout(Stdio::null()).stderr(diagnostics);
-    let mut child = browser.spawn().map_err(|e| io(&e))?;
-    let started = Instant::now();
-    loop {
-        if progress.cancelled() || started.elapsed() > Duration::from_secs(60) {
-            child.kill().map_err(|e| io(&e))?;
-            child.wait().map_err(|e| io(&e))?;
-            return Err(if progress.cancelled() { Error::Cancelled } else { Error::Timeout(60) });
-        }
-        if let Some(status) = child.try_wait().map_err(|e| io(&e))? {
-            if !status.success() {
-                return Err(Error::Request(format!("The PDF renderer failed ({status}).")));
-            }
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let bytes = std::fs::read(output).map_err(|e| io(&e))?;
+fn save(output: &std::path::Path, destination: &std::path::Path, p: &progress::Progress) -> Result<(), Error> {
+    let bytes = std::fs::read(output).map_err(|error| Error::Io(error.to_string()))?;
     if !bytes.starts_with(b"%PDF-") {
-        return Err(Error::Corrupt("The renderer did not produce a PDF.".into()));
+        return Err(Error::Corrupt("The web view did not produce a PDF.".into()));
     }
-    Ok(bytes)
-}
-
-fn file_url(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
-    let mut encoded = String::new();
-    for byte in text.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(*byte, b'/' | b':' | b'-' | b'_' | b'.') {
-            encoded.push(char::from(*byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
+    if p.cancelled() {
+        return Err(Error::Cancelled);
     }
-    format!("file:///{}", encoded.trim_start_matches('/'))
-}
-
-fn io(error: &std::io::Error) -> Error {
-    Error::Io(error.to_string())
+    p.set(90, "Saving export...");
+    notepp_core::files::atomic_write(destination, &bytes).map_err(|error| Error::Io(error.to_string()))
 }
 
 #[cfg(test)]
@@ -95,19 +112,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn browser_file_urls_escape_path_characters() {
-        assert_eq!(file_url(Path::new(r"C:\temp\a #b.html")), "file:///C:/temp/a%20%23b.html");
-    }
-
-    #[test]
-    #[ignore = "requires an installed Chromium browser and NOTEPP_TEST_PDF_PATH"]
-    fn selectable_document_pdf() {
-        let html = std::env::var_os("NOTEPP_TEST_PDF_HTML").map_or_else(
-            || "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><h1>Selectable heading</h1><p>Editable export text</p><p>FULL DOCUMENT END</p></body></html>".to_string(),
-            |path| std::fs::read_to_string(path).expect("read preview snapshot"),
-        );
-        let bytes = render(&html, &Progress::default()).expect("PDF rendered");
-        let path = std::env::var_os("NOTEPP_TEST_PDF_PATH").expect("explicit test output path");
-        std::fs::write(path, bytes).expect("write test PDF");
+    fn only_a_valid_native_pdf_replaces_the_destination() {
+        let temporary = temporary().unwrap();
+        let output = temporary.directory.join("rendered.pdf");
+        let destination = temporary.directory.join("existing.pdf");
+        std::fs::write(&destination, b"existing").unwrap();
+        std::fs::write(&output, b"not a PDF").unwrap();
+        assert!(matches!(save(&output, &destination, &progress::Progress::default()), Err(Error::Corrupt(_))));
+        assert_eq!(std::fs::read(&destination).unwrap(), b"existing");
+        std::fs::write(&output, b"%PDF-1.7\nnative output").unwrap();
+        save(&output, &destination, &progress::Progress::default()).unwrap();
+        assert_eq!(std::fs::read(&destination).unwrap(), b"%PDF-1.7\nnative output");
     }
 }

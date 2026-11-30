@@ -3,7 +3,10 @@
 One line per decision made without asking. ("Standing decisions" below refers to the restructuring brief of 2026-11-01,
 which was not kept in the repository; its outcome is `docs/architecture.md`.)
 
-- Markdown preview export uses `preview_export` in the app and a separate `assets/preview-export` npm manifest, rather than adding packages to the legacy shell. Chrome is preferred when both it and Edge are installed because its headless process lifecycle was reliable in local validation.
+- Markdown preview export uses `preview_export` in the app and a separate `assets/preview-export` npm manifest, rather than adding packages to the legacy shell. PDF now uses the embedded web view instead of a separate headless browser.
+- PDF export bridges wxWidgets' asynchronous `PrintToPDF` and PDF-saved event rather than duplicating WebView2 COM interfaces. A frozen print-only DOM avoids screen-sized table wrappers; completion retains temporary files after cancellation until native printing stops.
+- Native PDF start and completion are deferred outside WebView2 callbacks; the app returns to its normal event loop while printing, using progress workers only for saving to avoid a reentrant web-view deadlock.
+- Markdown Save As reuses preview export commands with an already-selected destination; core Save As now delegates to `save_as_to` in its own workspace module so ordinary saves retain their existing adoption and encryption behavior without reopening the picker.
 - Windows packaging copies the WebView2 loader from the completed wxWidgets build if the profile copy is absent: a clean runner can execute the app build script before that DLL exists; signature and clean-start checks still apply.
 
 | Date | Decision | Reason |

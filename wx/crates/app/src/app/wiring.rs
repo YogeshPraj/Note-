@@ -96,6 +96,7 @@ pub(crate) fn run_command(a: &Shared, id: usize) {
         notepp_core::commands::ID_ENC_SETTINGS => return crate::settings_window::open(a, "security"),
         notepp_core::commands::ID_TAB_COLOR_CUSTOM => return crate::popups::custom_tab_colour(a),
         notepp_core::commands::ID_CAPTURE_SCREEN | notepp_core::commands::ID_CAPTURE_REGION => return crate::capture::run(a, id),
+        ID_SAVEAS if a.try_borrow().is_ok_and(|app| app.ws.is_markdown()) => return crate::preview_export::save_as(a),
         id if crate::preview_export::owns(id) => return crate::preview_export::start(a, id),
         ID_FIND => return crate::find::open_panel(a, Mode::Find),
         ID_REPLACE => return crate::find::open_panel(a, Mode::Replace),

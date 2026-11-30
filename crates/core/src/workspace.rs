@@ -37,6 +37,7 @@ mod editing;
 mod favourites;
 mod file_io;
 mod floats;
+mod save_as;
 mod session_ops;
 mod tabs;
 mod title_path;

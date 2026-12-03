@@ -188,6 +188,10 @@ Markdown export lives in `app/preview_export`: registered commands request a fro
 
 For Markdown, File > Save As offers PDF, DOCX and PNG alongside document formats. The app routes export destinations into the same preview commands with the selected path, avoiding a second picker. Ordinary document destinations use `Workspace::save_as_to`; other tab types retain their existing Save As flow. Exports never adopt their destination or clear the source tab's unsaved state.
 
+Preview-loaded initialization also runs from the deferred main loop, never inside the native navigation-completed callback. Marking the page ready flushes queued scripts, and wxWidgets' synchronous script runner yields while waiting; invoking it inside WebView2 callbacks can leave previews painted but the host trapped in nested event processing.
+
+Preview DOM IDs must not shadow library module globals such as `exports`: browsers expose IDs on `window`, and JSONEditor's UMD loader can mistake a toolbar element for CommonJS exports. The export toolbar uses `preview-exports`; browser regressions load JSONEditor after Markdown exports and verify tree updates, document switching and syntax-error recovery.
+
 wxWidgets is single-threaded: all UI is on the main thread. Work that can take long runs on a worker thread and hands
 its result back through a shared slot that the half-second timer (`wire_timers`, the Stream job) polls. Two patterns:
 

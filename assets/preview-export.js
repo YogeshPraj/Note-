@@ -19,7 +19,7 @@
   }
   function reset() {
     busy = false;
-    document.querySelectorAll('#exports button').forEach(b => { b.disabled = false; });
+    document.querySelectorAll('#preview-exports button').forEach(b => { b.disabled = false; });
     document.getElementById('export-status').textContent = '';
     document.getElementById('export-cancel').classList.add('hidden');
   }
@@ -219,7 +219,7 @@
     if (busy) return post({ id: request.id, error: 'Another preview export is running.' });
     if (!actions.includes(request.action)) return post({ id: request.id, error: 'Unknown preview export action.' });
     busy = true; cancelled = false;
-    document.querySelectorAll('#exports button').forEach(b => { b.disabled = true; });
+    document.querySelectorAll('#preview-exports button').forEach(b => { b.disabled = true; });
     document.getElementById('export-cancel').classList.remove('hidden');
     document.getElementById('export-status').textContent = 'Preparing document...';
     try {
@@ -235,7 +235,7 @@
   }
   function post(data) { root.ipc.postMessage('preview-export:' + JSON.stringify(data)); }
   function configure(specs) {
-    const host = document.getElementById('exports');
+    const host = document.getElementById('preview-exports');
     host.replaceChildren();
     for (const [label, entries] of [['Export', specs.slice(0, 3)], ['Copy', specs.slice(3)]]) {
       const details = document.createElement('details');
@@ -267,13 +267,13 @@
     });
   }
   function show(kind) {
-    document.getElementById('exports').classList.toggle('hidden', !enabled || (kind !== 'markdown' && kind !== 'mermaid'));
+    document.getElementById('preview-exports').classList.toggle('hidden', !enabled || (kind !== 'markdown' && kind !== 'mermaid'));
   }
   root.noteppExport = {
     capture, configure, show, finishPdf,
     cancelPdf: id => { if (printId === id) cancelled = true; },
     cancel: () => { cancelled = true; }, dimensions,
-    setEnabled: value => { enabled = value; if (!value) document.getElementById('exports').classList.add('hidden'); },
+    setEnabled: value => { enabled = value; if (!value) document.getElementById('preview-exports').classList.add('hidden'); },
   };
   if (typeof module !== 'undefined') module.exports = { dimensions };
 })(typeof window !== 'undefined' ? window : globalThis);

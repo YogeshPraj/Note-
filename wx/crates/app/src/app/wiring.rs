@@ -206,11 +206,14 @@ pub(super) fn wire_events(app: &Shared, frame: Frame, stc: &StyledTextCtrl, view
     // The preview page finished loading: draw the current document in it.
     let a = app.clone();
     view.on_loaded(move |_| {
-        if let Ok(mut app) = a.try_borrow_mut() {
-            app.view.mark_ready();
-            crate::preview_export::configure(&app.view);
-            app.preview_update(true);
-        }
+        let a = a.clone();
+        crate::widgets::defer::later(&frame, move || {
+            if let Ok(mut app) = a.try_borrow_mut() {
+                app.view.mark_ready();
+                crate::preview_export::configure(&app.view);
+                app.preview_update(true);
+            }
+        });
     });
     // Messages from the page (close, refresh, lazy-loading of Mermaid / the JSON editor).
     let a = app.clone();

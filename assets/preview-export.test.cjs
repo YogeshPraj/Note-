@@ -14,14 +14,15 @@ test('single-image exports reject unsafe or oversized canvas dimensions', () => 
   }
 });
 
-test('rendered exports preserve print pagination, frozen content and existing image/copy paths', {
+test('preview exports and JSON rendering survive lazy loading and document switching', {
   skip: !process.env.NOTEPP_TEST_BROWSER,
   timeout: 90000,
 }, async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'notepp-preview-test-'));
   try {
     const script = source => '<script>' + source.replace(/<\/script/gi, '<\\/script') + '</script>';
-    const init = `window.exportReplies = []; window.ipc = {postMessage: m => {
+    const init = `window.exportReplies = []; window.previewMessages = []; window.ipc = {postMessage: m => {
+      window.previewMessages.push(m);
       if (m.startsWith('preview-export:')) window.exportReplies.push(JSON.parse(m.slice(15)));
     }};`;
     let html = fs.readFileSync(path.join(__dirname, 'preview.html'), 'utf8');
@@ -88,7 +89,7 @@ test('rendered exports preserve print pagination, frozen content and existing im
         for (let i=0;i<pixels.length;i+=4) if(pixels[i]<100 && pixels[i+1]<100 && pixels[i+2]<100) darkPixels++;
         output.textContent = JSON.stringify({results:results.slice(), pngWidth, pngHeight, darkPixels,
           scrollTop:document.getElementById('md').scrollTop,
-          visible:!document.getElementById('exports').classList.contains('hidden')});
+          visible:!document.getElementById('preview-exports').classList.contains('hidden')});
         const tall = '<table><thead><tr><th>Task</th><th>Comment</th></tr></thead><tbody><tr><td>TALL_START</td><td>' +
           Array.from({length:300}, (_,i) => 'SEGMENT' + i + ' explanation text ').join('') +
           ' TALL_END</td></tr></tbody></table>';
@@ -172,6 +173,54 @@ test('rendered exports preserve print pagination, frozen content and existing im
       await evaluate('window.noteppExport.cancelPdf(100)');
       assert.equal(await evaluate('window.noteppExport.finishPdf(100)'), true, 'cancellation must prevent the native save');
       assert(await evaluate("document.getElementById('print-export') === null"));
+      await request('Emulation.setEmulatedMedia', {media:'screen'});
+      const json = {preview:'JSON regression check', enabled:true, count:3,
+        items:['alpha','beta','gamma'], nested:{message:'Tree content must be visible'}};
+      const renderJson = value => evaluate('window.np.render("json",' + JSON.stringify(JSON.stringify(value)) + ')');
+      const visibleText = id => evaluate(`(() => {
+        const node = document.getElementById(${JSON.stringify(id)});
+        if (getComputedStyle(node).display === 'none') throw new Error('Expected visible preview');
+        return node.innerText;
+      })()`);
+      await renderJson({stale:'Must be replaced while the library loads'});
+      assert((await visibleText('msg')).includes('Loading the JSON viewer'));
+      assert(await evaluate('window.previewMessages.includes("need-jsoneditor")'));
+      await renderJson(json);
+      const icons = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(__dirname, 'jsoneditor-icons.svg')).toString('base64');
+      const css = fs.readFileSync(path.join(__dirname, 'jsoneditor.min.css'), 'utf8')
+        .replaceAll('./img/jsoneditor-icons.svg', icons).replaceAll('img/jsoneditor-icons.svg', icons);
+      await evaluate(`(() => {
+        const style = document.createElement('style'); style.textContent = ${JSON.stringify(css)};
+        document.head.appendChild(style);
+      })()`);
+      for (const library of ['json5.min.js', 'jsoneditor.min.js']) {
+        await evaluate(fs.readFileSync(path.join(__dirname, library), 'utf8'));
+      }
+      await evaluate('window.np.jsonLoaded()');
+      assert(await evaluate('!!document.querySelector("#je .jsoneditor-expand-all")'),
+        await evaluate('document.getElementById("msg").textContent'));
+      await evaluate('document.querySelector("#je .jsoneditor-expand-all").click()');
+      const tree = await visibleText('je');
+      for (const value of ['JSON regression check', 'true', 'alpha', 'beta', 'gamma', 'Tree content must be visible']) {
+        assert(tree.includes(value), 'Missing JSON tree content: ' + value);
+      }
+      assert(!tree.includes('Must be replaced'));
+      json.nested.message = 'Updated nested value';
+      await renderJson(json);
+      assert((await visibleText('je')).includes('Updated nested value'), 'JSON update must retain expanded nodes');
+      await evaluate('window.np.render("markdown","<h1>Markdown switch check</h1>")');
+      assert((await visibleText('md')).includes('Markdown switch check'));
+      await renderJson(json);
+      assert((await visibleText('je')).includes('Updated nested value'));
+      await evaluate('window.np.render("json", "{broken")');
+      assert((await visibleText('jerr')).includes('JSON parse error'));
+      for (const value of [{recovered:'Valid again'}, ['array entry', 42], null, true, 'scalar value']) {
+        await renderJson(value);
+        assert((await visibleText('je')).trim().length > 0, 'Valid JSON must recover after a syntax error');
+      }
+      assert(!await evaluate('window.previewMessages.some(m => m.startsWith("json:"))'),
+        'Rendering must not send spurious source edits');
+      console.log('Verified JSON lazy loading, expanded tree, updates, Markdown switching, syntax errors, recovery and root values.');
       socket.send(JSON.stringify({ id: ++id, method: 'Browser.close' }));
       await exited;
     } finally {

@@ -28,6 +28,17 @@ pub struct Update {
     pub skipped_bytes: u64,
 }
 
+/// Initial payload for the shared log viewer.
+pub fn initial_json(path: &Path, update: &Update) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+    serde_json::json!({ "name": name, "lines": update.lines, "skipped": update.skipped_bytes }).to_string()
+}
+
+/// Append/reset payload for the shared log viewer.
+pub fn update_json(update: &Update) -> String {
+    serde_json::json!({ "lines": update.lines, "reset": update.reset }).to_string()
+}
+
 #[derive(Debug)]
 pub struct Follower {
     pub path: PathBuf,
@@ -115,6 +126,18 @@ mod tests {
     fn recognises_log_files() {
         assert!(is_log_file(Path::new("a/app.LOG")) && is_log_file(Path::new("x.out")) && is_log_file(Path::new("x.err")));
         assert!(!is_log_file(Path::new("x.txt")) && !is_log_file(Path::new("log")));
+    }
+
+    #[test]
+    fn viewer_payloads_preserve_unicode_lines_and_rotation_state() {
+        let update = Update { lines: vec!["世界 \"line\"".into()], reset: true, skipped_bytes: 4096 };
+        let initial: serde_json::Value = serde_json::from_str(&initial_json(Path::new("app.log"), &update)).unwrap();
+        assert_eq!(initial["name"], "app.log");
+        assert_eq!(initial["lines"][0], update.lines[0]);
+        assert_eq!(initial["skipped"], 4096);
+        let append: serde_json::Value = serde_json::from_str(&update_json(&update)).unwrap();
+        assert_eq!(append["reset"], true);
+        assert_eq!(append["lines"], initial["lines"]);
     }
 
     #[test]

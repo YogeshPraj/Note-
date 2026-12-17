@@ -1,6 +1,8 @@
 pub mod bitwarden;
 pub mod bookmarks;
 pub mod brain;
+pub mod characters;
+pub mod clipboard_history;
 pub mod commands;
 pub mod compare;
 pub mod complete;
@@ -46,6 +48,7 @@ pub mod settings;
 pub mod settings_pages;
 pub mod shortcuts;
 pub mod status_bar;
+pub mod tab_search;
 pub mod tables;
 pub mod textools;
 pub mod toolbar;

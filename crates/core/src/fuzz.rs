@@ -62,7 +62,7 @@ fn pure_functions_never_panic() {
         let syn = comment_syntax(["Python", "C++", "CSS", "HTML", "Batch", "Fortran (fixed form)", "Normal text"][r.below(7)], "");
         let mut check = |name: &str, f: &mut dyn FnMut()| {
             if catch_unwind(AssertUnwindSafe(&mut *f)).is_err() {
-                failures.push(format!("round {round}: {name} - {} on {text:?}", LAST.lock().map(|g| g.clone()).unwrap_or_default()));
+                failures.push(format!("round {round}: {name} - {} on {text:?}", LAST.lock().map_or_default(|g| g.clone())));
             }
         };
         for kind in [SortKind::Lexicographic, SortKind::IgnoreCase, SortKind::Integer, SortKind::DecimalDot, SortKind::DecimalComma] {

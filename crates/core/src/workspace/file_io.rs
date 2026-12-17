@@ -51,24 +51,31 @@ impl<S: Send> Workspace<S> {
         }
     }
 
-    pub(super) fn write_to(&mut self, ui: &dyn Ui, path: &Path) -> bool {
-        let whiteboard = self.is_page();
-        if !whiteboard && !self.tabs[self.active].encrypted {
+    pub(super) fn prepare_write(&mut self, ui: &dyn Ui, path: &Path) -> Option<Vec<u8>> {
+        if !self.is_page() && !self.tabs[self.active].encrypted {
             let enc = self.tabs[self.active].enc;
             if !doc::can_encode(&sci::get_text(&self.sci), enc) && !ui.ask_yes_no(&unmappable_warning(enc)) {
-                return false;
+                return None;
             }
         }
-        let Some(bytes) = self.bytes_for(ui, path) else { return false };
+        self.bytes_for(ui, path)
+    }
+
+    pub(super) fn did_write(&mut self, path: &Path) {
+        if !self.is_page() {
+            self.send(sci::SCI_SETSAVEPOINT, 0, 0);
+        }
+        let t = &mut self.tabs[self.active];
+        t.dirty = false;
+        t.forced_dirty = false;
+        t.disk = stamp_of(path);
+    }
+
+    pub(super) fn write_to(&mut self, ui: &dyn Ui, path: &Path) -> bool {
+        let Some(bytes) = self.prepare_write(ui, path) else { return false };
         match files::atomic_write(path, &bytes) {
             Ok(()) => {
-                if !whiteboard {
-                    self.send(sci::SCI_SETSAVEPOINT, 0, 0);
-                }
-                let t = &mut self.tabs[self.active];
-                t.dirty = false;
-                t.forced_dirty = false;
-                t.disk = stamp_of(path);
+                self.did_write(path);
                 true
             }
             Err(e) => {
@@ -84,22 +91,20 @@ impl<S: Send> Workspace<S> {
             return true;
         }
         match self.tabs[self.active].path.clone() {
-            Some(p) => {
-                // Another program wrote the file since it was loaded or last saved: do not overwrite that unasked.
-                let now = stamp_of(&p);
-                if now.is_some() && now != self.tabs[self.active].disk {
-                    let msg = format!(
-                        "{}\n\nThis file has been modified by another program since you opened or saved it.\nSave anyway and replace those changes?",
-                        p.display()
-                    );
-                    if !ui.ask_yes_no(&msg) {
-                        return false;
-                    }
-                }
-                self.write_to(ui, &p)
-            }
+            Some(p) => self.overwrite_allowed(ui, &p) && self.write_to(ui, &p),
             None => self.save_as(ui),
         }
+    }
+
+    pub(super) fn overwrite_allowed(&self, ui: &dyn Ui, path: &Path) -> bool {
+        let now = stamp_of(path);
+        if now.is_none() || now == self.tabs[self.active].disk {
+            return true;
+        }
+        ui.ask_yes_no(&format!(
+            "{}\n\nThis file has been modified by another program since you opened or saved it.\nSave anyway and replace those changes?",
+            path.display()
+        ))
     }
 
     /// Write the active tab to another file, leaving the tab itself untouched.
@@ -157,6 +162,8 @@ impl<S: Send> Workspace<S> {
         if self.is_image() {
             let t = &mut self.tabs[self.active];
             t.content = crate::image::to_content(&crate::image::for_page(&bytes).unwrap_or(bytes));
+            t.image_scene = None;
+            t.page_reloaded = true;
             t.disk = stamp_of(&path);
             t.dirty = false;
             return true;
@@ -166,6 +173,7 @@ impl<S: Send> Workspace<S> {
         if self.is_page() {
             let t = &mut self.tabs[self.active];
             t.content = text;
+            t.page_reloaded = true;
             t.dirty = false;
             return true;
         }

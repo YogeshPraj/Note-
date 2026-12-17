@@ -187,3 +187,36 @@ fn missing_vault_item_and_bad_urls_are_reported() {
     let bad = Request { method: "GET".into(), url: "ftp://x".into(), headers: vec![], body: None, name: None };
     assert!(send(&bad, &mut |_| None).is_err());
 }
+
+#[test]
+fn cancelling_before_send_never_resolves_vault_values_or_contacts_the_server() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let request = Request {
+        method: "POST".into(),
+        url: format!("http://{}/", listener.local_addr().unwrap()),
+        headers: vec![("Authorization".into(), "{{vault:Token}}".into())],
+        body: None,
+        name: None,
+    };
+    let mut lookups = 0;
+    let result = send_with_cancel(
+        &request,
+        &mut |_| {
+            lookups += 1;
+            None
+        },
+        &std::sync::atomic::AtomicBool::new(true),
+    );
+    assert!(matches!(result, Err(Error::Cancelled)));
+    assert_eq!(lookups, 0);
+    assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+}
+
+#[test]
+fn incomplete_http_bodies_are_reported_instead_of_returning_partial_success() {
+    let (base, server) = serve(vec!["HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 8\r\nConnection: close\r\n\r\nshort".into()]);
+    let request = Request { method: "GET".into(), url: base, headers: vec![], body: None, name: None };
+    assert!(matches!(send(&request, &mut |_| None), Err(Error::Request(_))));
+    server.join().unwrap();
+}

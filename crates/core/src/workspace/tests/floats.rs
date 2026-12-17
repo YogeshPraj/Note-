@@ -25,6 +25,23 @@ fn in_window(ws: &Workspace<FakeSci>, i: usize) -> isize {
 const RECT: FloatRect = FloatRect { x: 10, y: 20, w: 300, h: 200, maximized: false };
 
 #[test]
+fn open_tabs_rows_include_every_tab_in_order_and_identify_its_location() {
+    let mut ws = four();
+    for _ in 4..12 {
+        ws.new_tab();
+    }
+    ws.tabs[0].dirty = true;
+    assert!(ws.dock_tab(2, DockSide::Right));
+    assert!(ws.float_tab(1, Some(window())));
+    let rows = ws.window_rows();
+    assert_eq!(rows.len(), 12);
+    assert!(rows.iter().zip(&ws.tabs).all(|(row, tab)| row[0].trim_start_matches('*') == tab.title));
+    assert!(rows[0][0].starts_with('*'));
+    assert_eq!(rows[0][4], "Main");
+    assert_eq!(rows[ws.docked_index().unwrap()][4], "Docked");
+    assert_eq!(rows[11][4], "Floating");
+}
+#[test]
 fn a_floating_tab_leaves_the_strip_and_goes_to_the_end_of_the_list() {
     let mut ws = four();
     let (id, doc) = (ws.tabs[1].id, ws.tabs[1].doc);
@@ -360,7 +377,7 @@ fn floating_windows_come_back_from_the_session() {
     let id = ws.tabs[0].id;
     ws.float_tab(0, Some(window()));
     ws.set_float_rect(id, RECT);
-    let saved = ws.snapshot();
+    let saved = ws.snapshot().unwrap();
     assert_eq!(saved.floats.len(), 1);
     let f = saved.floats[0];
     assert_eq!(saved.tabs[f.tab].path.as_deref(), Some("a.txt"));

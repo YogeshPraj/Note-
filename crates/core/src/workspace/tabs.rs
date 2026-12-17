@@ -174,7 +174,7 @@ impl<S: Send> Workspace<S> {
                     .map_or(0, |d| d.as_secs());
                 SortKeys {
                     name: t.title.clone(),
-                    path: t.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
+                    path: t.path.as_ref().map_or_default(|p| p.display().to_string()),
                     kind: match t.kind {
                         TabKind::Whiteboard => "Whiteboard".into(),
                         TabKind::Image => "Image".into(),
@@ -252,14 +252,21 @@ impl<S: Send> Workspace<S> {
         if body.is_empty() { head } else { format!("{head}\n\n{body}") }
     }
 
-    /// Rows for Window > Windows...: name, folder, type, size.
+    /// Rows for Window > Open Tabs: name, folder, type, size, location.
     pub fn window_rows(&self) -> Vec<Vec<String>> {
         self.tab_keys()
             .into_iter()
             .enumerate()
             .map(|(i, k)| {
                 let shown = if self.is_dirty(i) { format!("*{}", k.name) } else { k.name };
-                vec![shown, k.path, k.kind, k.len.to_string()]
+                let location = if self.is_floating(i) {
+                    "Floating"
+                } else if self.docked_index() == Some(i) {
+                    "Docked"
+                } else {
+                    "Main"
+                };
+                vec![shown, k.path, k.kind, k.len.to_string(), location.into()]
             })
             .collect()
     }

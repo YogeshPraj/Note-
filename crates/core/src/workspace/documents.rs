@@ -27,6 +27,8 @@ impl<S: Send> Workspace<S> {
                 path,
                 doc,
                 content: String::new(),
+                image_scene: None,
+                page_reloaded: false,
                 dirty: false,
                 forced_dirty: false,
                 enc,
@@ -97,6 +99,8 @@ impl<S: Send> Workspace<S> {
                 path,
                 doc: 0,
                 content,
+                image_scene: None,
+                page_reloaded: false,
                 dirty,
                 forced_dirty: false,
                 enc: Enc::Utf8,
@@ -256,10 +260,7 @@ impl<S: Send> Workspace<S> {
             .then(|| crate::image::for_page(&bytes))
             .flatten();
         if let Some(shown) = picture {
-            // A type that can be written is edited in place (Save keeps the file's own type); another becomes a new picture.
-            let in_place = crate::image::can_write(path).then(|| path.to_path_buf());
-            self.open_image(file_title(path), in_place, crate::image::to_content(&shown), false);
-            self.note_recent(path);
+            self.open_picture_file(path, crate::image::to_content(&shown));
             return;
         }
         if crate::docx::is_docx_path(path) {

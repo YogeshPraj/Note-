@@ -271,8 +271,7 @@ impl<S: Send> Workspace<S> {
             Eol::Lf => "\n",
             Eol::Cr => "\r",
         };
-        let src = edit::lines_of(old);
-        let new = edit::insert_at_column(&src, col, &insert).join(eol);
+        let new = edit::column_block(old, col, &insert, eol);
         if new == old {
             return Some("Nothing to change".into());
         }

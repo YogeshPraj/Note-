@@ -59,7 +59,7 @@ impl SearchProgress {
 /// Search every file under `dir` whose name passes `filters`.
 ///
 /// # Errors
-/// [`Error::EmptyPattern`] for an empty search, or the pattern's error.
+/// [`Error::EmptyPattern`] for an empty search, the pattern's error, or [`Error::Io`] when a folder cannot be enumerated.
 pub fn find_in_files(dir: &Path, filters: &str, o: &Opts) -> Result<Vec<Hit>, Error> {
     find_in_files_with(dir, filters, o, &SearchProgress::default()).map(|(hits, _)| hits)
 }
@@ -68,7 +68,7 @@ pub fn find_in_files(dir: &Path, filters: &str, o: &Opts) -> Result<Vec<Hit>, Er
 /// says whether the whole folder was searched (false when cancelled).
 ///
 /// # Errors
-/// [`Error::EmptyPattern`] for an empty search, or the pattern's error.
+/// [`Error::EmptyPattern`] for an empty search, the pattern's error, or [`Error::Io`] when a folder cannot be enumerated.
 pub fn find_in_files_with(dir: &Path, filters: &str, o: &Opts, progress: &SearchProgress) -> Result<(Vec<Hit>, bool), Error> {
     // An empty pattern matches between every two characters of every file.
     if o.find.is_empty() {
@@ -78,15 +78,18 @@ pub fn find_in_files_with(dir: &Path, filters: &str, o: &Opts, progress: &Search
     let mut hits = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
-        let mut entries: Vec<_> = rd.flatten().collect();
+        if progress.cancelled() {
+            return Ok((hits, false));
+        }
+        let rd = std::fs::read_dir(&d).map_err(|error| Error::Io(format!("Cannot search {}: {error}", d.display())))?;
+        let mut entries: Vec<_> = rd.collect::<std::io::Result<_>>().map_err(|error| Error::Io(format!("Cannot enumerate {}: {error}", d.display())))?;
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for e in entries {
             if progress.cancelled() {
                 return Ok((hits, false));
             }
             let name = e.file_name().to_string_lossy().into_owned();
-            let Ok(ft) = e.file_type() else { continue };
+            let ft = e.file_type().map_err(|error| Error::Io(format!("Cannot inspect {}: {error}", e.path().display())))?;
             if ft.is_dir() {
                 if !SKIP_DIRS.contains(&name.as_str()) {
                     stack.push(e.path());
@@ -179,5 +182,14 @@ mod tests {
         let (hits, complete) = find_in_files_with(&d, "*.txt", &opts("needle"), &stopped).unwrap();
         assert_eq!((hits.len(), complete), (0, false));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn unreadable_search_roots_are_not_successful_empty_searches() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let progress = SearchProgress::default();
+        assert!(matches!(find_in_files_with(&file, "*.*", &opts("needle"), &progress), Err(Error::Io(_))));
+        assert!(matches!(find_in_files_with(&file.join("missing"), "*.*", &opts("needle"), &progress), Err(Error::Io(_))));
+        assert_eq!(progress.files.load(Ordering::Relaxed), 0);
     }
 }

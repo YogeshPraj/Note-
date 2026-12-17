@@ -137,6 +137,119 @@ test('picture paste preserves original pixels, editable overlays and merged outp
     assert(await evaluate("document.getElementById('undo').disabled"));
     await evaluate(`np.load('image/png',document.getElementById('pic').toDataURL().split(',')[1]); np.pastePixels(20,10,sample(20,10,[0,0,255,255]));`);
     assert.equal(await evaluate("replies.filter(m=>m.startsWith('error:')).length"), 1);
+    await evaluate(`np.loadPixels(180,120,false,sample(180,120,[255,255,255,255]));
+      document.querySelector('[data-tool="step"]').click();`);
+    assert.equal(await evaluate("document.getElementById('size-label').textContent"), 'Number size');
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 16);
+    await evaluate('drag(80,80,80,80)');
+    assert.equal((await evaluate('read()')).annotations[0].number, 1);
+    assert.deepEqual(await evaluate('pixel(97,80)'), [255,255,255,255], 'default marker must be smaller than the old radius');
+    await evaluate('drag(94,94,107,107)');
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 30);
+    assert.notDeepEqual(await evaluate('pixel(100,80)'), [255,255,255,255], 'dragging a corner must enlarge the rendered circle');
+    assert.deepEqual(await evaluate('read().annotations.map(o=>[o.x,o.y,o.number])'), [[80,80,1]], 'resizing must retain centre and number');
+    await evaluate(`document.querySelector('[data-tool="step"]').click();`);
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 30, 'corner resizing must update the next number size');
+    await evaluate('drag(140,30,140,30)');
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 30);
+    assert.notDeepEqual(await evaluate('pixel(160,30)'), [255,255,255,255], 'the next circle must use the resized radius');
+    assert.deepEqual(await evaluate('read().annotations.map(o=>o.number)'), [1,2]);
+    await evaluate("key('z')");
+    await evaluate("key('z'); drag(80,80,80,80)");
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 16);
+    await evaluate("key('y'); drag(80,80,80,80)");
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 30);
+    await evaluate(`window.setSizeField=value=>{
+      const input=document.getElementById('fsize'); input.value=value;
+      input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true}));
+    }; setSizeField(12);`);
+    assert.deepEqual(await evaluate('pixel(100,80)'), [255,255,255,255]);
+    await evaluate(`document.querySelector('[data-tool="step"]').click();`);
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 12, 'editing a selected number size must update the next number size');
+    await evaluate('drag(140,30,140,30)');
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 12);
+    assert.deepEqual(await evaluate('pixel(154,30)'), [255,255,255,255], 'the next circle must use the field-adjusted radius');
+    await evaluate("key('z')");
+    await evaluate("key('z'); drag(80,80,80,80)");
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 30);
+    await evaluate(`document.querySelector('[data-tool="step"]').click(); setSizeField(10); drag(140,80,140,80);
+      document.querySelector('[data-tool="text"]').click();`);
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 22, 'number defaults must not change text defaults');
+    await evaluate(`document.querySelector('[data-tool="select"]').click(); drag(140,80,140,80);`);
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 10);
+    assert.deepEqual(await evaluate('read().annotations.map(o=>o.number)'), [1,2]);
+    await evaluate('drag(149,89,141,81)');
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 8, 'drag resize must respect the minimum size');
+    await evaluate(`document.querySelector('[data-tool="step"]').click(); drag(140,30,140,30);`);
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 8, 'subsequent numbers must inherit the clamped size');
+    assert.deepEqual(await evaluate('read().annotations.map(o=>o.number)'), [1,2,3]);
+    await evaluate(`drag(140,80,140,80); window.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));
+      document.querySelector('[data-tool="step"]').click(); drag(30,30,30,30);`);
+    assert.deepEqual(await evaluate('read().annotations.map(o=>o.number)'), [1,3,4], 'deleting a middle marker must not duplicate a number');
+    await evaluate(`document.querySelector('[data-tool="resz"]').click();
+      document.getElementById('rlock').checked=false;
+      document.getElementById('rw').value=8001; document.getElementById('rh').value=8000;
+      document.getElementById('rok').click();`);
+    assert.deepEqual(await evaluate('[read().width,read().height]'), [180,120], 'manual resize must enforce the area limit before allocating');
+    assert(await evaluate("replies.some(m=>m.startsWith('error:Canvas limit'))"));
+    await evaluate(`np.document('101'); np.loadPixels(60,40,false,sample(60,40,[255,255,255,255]));
+      document.querySelector('[data-tool="step"]').click(); setSizeField(12); drag(20,20,20,20); np.commit('roundtrip:101');`);
+    while (!await evaluate("replies.includes('page-committed:roundtrip:101')")) {
+      assert(Date.now() < deadline, 'tab switch commit timeout');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await evaluate(`window.roundtrip=JSON.parse(replies.filter(m=>m.startsWith('document-state:') && JSON.parse(m.slice(15)).tab==='101').at(-1).slice(15));
+      np.document('102'); np.loadPixels(20,20,false,sample(20,20,[255,0,0,255]));
+      np.document('101'); np.restore(roundtrip.scene,'image/png',roundtrip.content);
+      np.agent(998,{tool:'read_picture',args:{}});`);
+    while (!await evaluate("replies.some(m=>m.startsWith('agent-done:') && JSON.parse(m.slice(11)).id===998)")) {
+      assert(Date.now() < deadline, 'tab round-trip restore timeout');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(await evaluate('read().annotations.map(o=>o.number)'), [1], 'tab round-trip must preserve editable objects');
+    assert.equal(await evaluate("document.getElementById('undo').disabled"), false, 'tab round-trip must preserve undo');
+    await evaluate(`document.querySelector('[data-tool="step"]').click()`);
+    assert.equal(await evaluate("Number(document.getElementById('fsize').value)"), 12);
+    await evaluate("np.flush()");
+    while (!await evaluate("replies.some(m=>m.startsWith('document-state:') && JSON.parse(m.slice(15)).tab==='101')")) {
+      assert(Date.now() < deadline, 'document state timeout');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await evaluate(`window.savedDocument=JSON.parse(replies.filter(m=>m.startsWith('document-state:') && JSON.parse(m.slice(15)).tab==='101').at(-1).slice(15));
+      np.document('103'); np.restore(savedDocument.scene,'image/png',savedDocument.content);`);
+    while (!await evaluate(`(()=>{np.agent(999,{tool:'read_picture',args:{}}); return replies.some(m=>m.startsWith('agent-done:') && JSON.parse(m.slice(11)).id===999)})()`)) {
+      assert(Date.now() < deadline, 'editable scene restore timeout');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(await evaluate('read().annotations.map(o=>o.number)'), [1], 'persisted scene must restore editable objects');
+    await evaluate("key('z')");
+    assert.equal((await evaluate('read()')).annotations.length, 0, 'persisted scene must restore undo');
+    await evaluate(`replies.length=0; document.querySelector('[data-tool="step"]').click(); drag(20,20,20,20); np.commit('55:103');`);
+    while (!await evaluate("replies.includes('page-committed:55:103')")) {
+      assert(Date.now() < deadline, 'page commit acknowledgement timeout');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert(await evaluate(`replies.findIndex(m=>m.startsWith('document-state:')) < replies.indexOf('page-committed:55:103')`),
+      'committing must deliver the last edit before acknowledgement');
+    await evaluate(`replies.length=0; np.document('104'); np.restore(savedDocument.scene,'image/png',savedDocument.content);`);
+    while (!await evaluate("replies.includes('document-loaded:104')")) {
+      assert(Date.now() < deadline, 'stable document load acknowledgement timeout');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await evaluate("np.commit('load:104')");
+    while (!await evaluate("replies.includes('page-committed:load:104')")) {
+      assert(Date.now() < deadline, 'initial scene commit timeout');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert(await evaluate("replies.indexOf('document-loaded:104') < replies.indexOf('page-committed:load:104')"));
+    await evaluate(`replies.length=0; np.document('105'); np.load('image/png','AAAA');`);
+    while (!await evaluate("replies.some(m=>m.startsWith('error:This picture could not be read'))")) {
+      assert(Date.now() < deadline, 'corrupt picture load failure timeout');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await evaluate("np.commit('load:105')");
+    assert(!await evaluate("replies.includes('document-loaded:105') || replies.includes('page-committed:load:105')"),
+      'corrupt image loads must never acknowledge readiness or a successful commit');
     socket.send(JSON.stringify({id:++id,method:'Browser.close'}));
     await exited;
   } finally {

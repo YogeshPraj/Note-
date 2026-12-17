@@ -1,0 +1,12 @@
+name = "Note++"
+repository = "https://github.com/YogeshPraj/Note-"
+description = "Text editor on the Scintilla engine with live previews, a whiteboard, encrypted files and an HTTP scratchpad."
+category = "development"
+alternatives_to = [{ name = "notepad-plus-plus", relation = "partial", notes = "Familiar Notepad++-style editing with previews and a whiteboard; Notepad++ plugins do not work." }]
+binaries = ["notepp"]
+gui = true
+
+[install.windows]
+type = "zip"
+asset_pattern = "NotePP-windows-x64.zip"
+arches = ["x86_64"]

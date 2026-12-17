@@ -7,6 +7,7 @@ fn session_round_trips() {
             title: "new 1".into(),
             path: None,
             text: Some("héllo\nworld".into()),
+            image_scene: None,
             caret: 3,
             top: 1,
             enc: "utf8".into(),
@@ -101,6 +102,7 @@ fn what_is_written_keeps_the_older_shape() {
         title: "n.py".into(),
         path: Some("C:\\n.py".into()),
         text: Some("x".into()),
+        image_scene: None,
         caret: 1,
         top: 0,
         enc: "utf8bom".into(),
@@ -124,6 +126,17 @@ fn what_is_written_keeps_the_older_shape() {
     let v = tab_to_json(0, &enc, false);
     assert!(v["content"].is_null() && v["encrypted"] == true, "protected text never goes into `content`");
     assert_eq!(tab_from_json(&v).unwrap(), enc);
+}
+
+#[test]
+fn editable_image_scene_survives_session_format() {
+    let input = serde_json::json!({
+        "type": "image", "name": "picture", "content": "png", "dirty": true,
+        "imageScene": "{\"version\":1,\"objects\":[{\"n\":1}]}"
+    });
+    let tab = tab_from_json(&input).unwrap();
+    assert_eq!(tab.image_scene.as_deref(), input["imageScene"].as_str());
+    assert_eq!(tab_from_json(&tab_to_json(0, &tab, true)), Some(tab));
 }
 
 #[test]

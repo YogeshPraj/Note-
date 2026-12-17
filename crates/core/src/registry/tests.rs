@@ -17,10 +17,25 @@ fn preview_exports_require_markdown() {
 }
 
 #[test]
+fn file_cancellation_requires_a_cancellable_shell_operation() {
+    let id = crate::commands::ID_CANCEL_FILE_WORK;
+    assert!(!is_enabled(id, CommandState::default()));
+    assert!(is_enabled(id, CommandState { file_work: true, whiteboard: true, ..CommandState::default() }));
+}
+
+#[test]
 fn every_default_shortcut_parses() {
     for s in SPECS.iter().filter(|s| !s.shortcut.is_empty()) {
         assert!(crate::shortcuts::parse(s.shortcut).is_some(), "{}: bad shortcut {:?}", s.palette, s.shortcut);
     }
+}
+
+#[test]
+fn tab_search_replaces_the_default_completion_binding_without_blocking_page_tabs() {
+    let map = crate::keymap::KeyMap::build(&std::collections::BTreeMap::new());
+    assert_eq!(map.command_for(&crate::shortcuts::parse("Ctrl+Space").unwrap()), Some(ID_SEARCH_TABS));
+    assert!(spec(ID_AC_FUNC).unwrap().shortcut.is_empty());
+    assert!(is_enabled(ID_SEARCH_TABS, CommandState { whiteboard: true, image: true, ..CommandState::default() }));
 }
 
 #[test]
@@ -33,8 +48,8 @@ fn every_typed_command_has_a_spec_and_round_trips() {
 
 #[test]
 fn tooltip_names_the_command_and_its_shortcut() {
-    assert_eq!(Command::FileSave.spec().map(CommandSpec::tooltip).unwrap_or_default(), "Save (Ctrl+S)");
-    assert_eq!(Command::FileOpen.spec().map(CommandSpec::tooltip).unwrap_or_default(), "Open (Ctrl+O)");
+    assert_eq!(Command::FileSave.spec().map_or_default(CommandSpec::tooltip), "Save (Ctrl+S)");
+    assert_eq!(Command::FileOpen.spec().map_or_default(CommandSpec::tooltip), "Open (Ctrl+O)");
 }
 
 #[test]

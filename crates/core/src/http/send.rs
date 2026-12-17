@@ -1,6 +1,7 @@
 //! Sending a request and describing the response for the preview page.
 
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // ---- sending --------------------------------------------------------------------------------
 
@@ -106,7 +107,8 @@ struct Raw {
     truncated: bool,
 }
 
-fn perform(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>) -> Result<Raw, Error> {
+fn perform(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>, cancel: &AtomicBool) -> Result<Raw, Error> {
+    check_cancel(cancel)?;
     let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(TIMEOUT)).build().into();
     let mut b = ureq::http::Request::builder().method(method).uri(url);
     for (k, v) in headers {
@@ -121,7 +123,15 @@ fn perform(method: &str, url: &str, headers: &[(String, String)], body: Option<&
     let hdrs = res.headers().iter().map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
     let mut data = Vec::new();
     let mut reader = res.body_mut().as_reader().take(MAX_BODY as u64 + 1);
-    let _ = reader.read_to_end(&mut data);
+    let mut buffer = [0; 16 * 1024];
+    loop {
+        check_cancel(cancel)?;
+        let count = reader.read(&mut buffer).map_err(|error| Error::Request(error.to_string()))?;
+        if count == 0 {
+            break;
+        }
+        data.extend_from_slice(&buffer[..count]);
+    }
     let total = data.len();
     let truncated = total > MAX_BODY;
     data.truncate(MAX_BODY);
@@ -130,6 +140,20 @@ fn perform(method: &str, url: &str, headers: &[(String, String)], body: Option<&
 
 /// Run `req`. `vault(reference)` supplies `{{vault:...}}` values.
 pub fn send(req: &Request, vault: &mut dyn FnMut(&str) -> Option<String>) -> Result<Response, Error> {
+    send_with_cancel(req, vault, &AtomicBool::new(false))
+}
+
+fn check_cancel(cancel: &AtomicBool) -> Result<(), Error> {
+    if cancel.load(Ordering::Relaxed) { Err(Error::Cancelled) } else { Ok(()) }
+}
+
+/// Run a request with cancellation before sending, between redirects and during response reads.
+/// A blocked network operation can take until its timeout to return. Cancellation cannot undo server-side changes.
+///
+/// # Errors
+/// Returns request, vault-resolution, timeout or response-read errors, or [`Error::Cancelled`].
+pub fn send_with_cancel(req: &Request, vault: &mut dyn FnMut(&str) -> Option<String>, cancel: &AtomicBool) -> Result<Response, Error> {
+    check_cancel(cancel)?;
     let started = Instant::now();
     let (mut cache, mut used, mut missing) = (HashMap::new(), Vec::new(), Vec::new());
     let mut res_ = |t: &str| resolve_vault_refs(t, &mut cache, &mut *vault, &mut used, &mut missing);
@@ -154,7 +178,8 @@ pub fn send(req: &Request, vault: &mut dyn FnMut(&str) -> Option<String>) -> Res
 
     let (mut method, mut payload, mut redirects) = (req.method.to_ascii_uppercase(), body.map(String::into_bytes).filter(|b| !b.is_empty()), 0u32);
     loop {
-        let raw = perform(&method, &url, &headers, payload.as_deref())?;
+        let raw = perform(&method, &url, &headers, payload.as_deref(), cancel)?;
+        check_cancel(cancel)?;
         let location = raw.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location")).map(|(_, v)| v.clone());
         let target = location.filter(|_| (300..=399).contains(&raw.status) && redirects < MAX_REDIRECTS).map(|loc| resolve_location(&url, &loc));
         if let Some(next) = target.filter(|next| may_follow(req, raw.status, &url, next)) {
@@ -171,7 +196,7 @@ pub fn send(req: &Request, vault: &mut dyn FnMut(&str) -> Option<String>) -> Res
             url = next;
             continue;
         }
-        let content_type = raw.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| v.clone()).unwrap_or_default();
+        let content_type = raw.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map_or_default(|(_, v)| v.clone());
         let text = is_text_type(&content_type);
         return Ok(Response {
             status: raw.status,

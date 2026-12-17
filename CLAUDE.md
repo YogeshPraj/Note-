@@ -1,56 +1,48 @@
-# Project: Note++ (Rust, wxWidgets)
+# Project: Note++ (Rust, GPUI development)
 
-A native editor: Scintilla and Lexilla for editing, a portable Rust core, a wxWidgets shell.
-`main` is the active branch and ships the wx shell (2.0.2 onwards); `wx-port` is the older branch it grew from.
+This branch is a clean GPUI/Rust development line. There is no legacy editor engine, shell or fallback.
+`main` remains unchanged until feature parity and native acceptance pass. Do not merge or release without approval.
 
-Read `docs/architecture.md` and `docs/ux.md` before any non-trivial change. Design decisions made without asking are in
-`docs/decisions.md`; known lint debt and the audit status are in `docs/audit.md`.
+Read `docs/architecture.md` and `docs/ux.md` before non-trivial changes.
+Decisions are in `docs/decisions.md`; acceptance status is in `docs/audit.md`.
 
-## Layout
-- `crates/core` (`notepp-core`): portable logic. Root workspace; `cargo test -p notepp-core`.
-- `wx/crates/ui-kit`: themed components, theme tokens, native window services. `wx/crates/app` (`notepp-wx`): the application.
-- `wx/` is a separate workspace that needs MinGW GCC, LLVM and the GNU Rust target (see `wx/README.md`).
-  On this machine: `PATH=D:\toolchains\mingw64\bin;%USERPROFILE%\.cargo\bin;...`,
-  `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=D:\toolchains\mingw64\bin\gcc.exe`, `LIBCLANG_PATH=C:\Program Files\LLVM\bin`.
-- `old-src/`, `rust-port*/`, `wx-spike/`, `features/` are legacy or scratch; do not extend them.
+## Layout and architecture
 
-## Architecture rules (non-negotiable)
-- Direction: `core` <- `app` -> `ui-kit`. `core` imports no UI toolkit; `ui-kit` never imports `core` or the app.
-  Run `bash scripts/check-architecture.sh` (Git Bash on Windows; the WSL `bash` stub does not work).
-- There is no `syntax` crate: Scintilla and Lexilla highlight; the language registry is in `core`.
-- UI components live in `wx/crates/ui-kit/src/components`, one per file. Search the kit before writing a component; extend, do not duplicate.
-- Every user action is a command in `core::registry` (id, label, shortcut, enabled rule). Menus, toolbar tool-tips,
-  the palette and keybindings are generated from it. Families (recent files, encodings, languages) are `Command`
-  variants with a `MenuProvider`. Shortcuts come from `KeyMap` (defaults plus `settings.shortcuts`).
-- All text mutations go through the workspace and Scintilla, so they are undoable.
+- `crates/core`: portable commands/settings/encoding/search/transforms/services, root workspace.
+- `gpui`: the only application, a separate workspace using GPUI Kit and the extracted Rust text model.
+- `assets`, `whiteboard`: retained web engines, independently buildable for subsequent ports.
+- Direction: core <- GPUI app. Core imports no UI toolkit.
+- Every action is a core registry command; use its label and effective `KeyMap` shortcuts.
+- All live text mutations use the extracted authoritative model and must be undoable.
+- Extend kit components rather than duplicating them. Use GPUI Kit theme tokens, not hard-coded styles.
+- Native services belong in `gpui/src/platform`; never recreate a removed editor host or fallback.
 
 ## Code rules
-- SOLID: one responsibility per module; extend with a registry row, a handler or a trait impl instead of editing a big `match`.
-- No `unwrap()`, `expect()` or `panic!` outside tests (`unwrap_used` is denied). `core` and `ui-kit` use typed errors
-  (`notepp_core::error::Error`, `thiserror`); the app uses `AppError`. Never add a `Result<_, String>`.
-- No `as` numeric casts outside the adapters: use `notepp_core::num::to_*` (core), `ui_kit::num` (kit),
-  `crate::platform::wx` (app). Casts are allowed only in `platform/scintilla.rs`, `platform/wx.rs`,
-  `platform/windows.rs` and `ui-kit/native/`.
-- `unsafe` only in FFI modules marked `#[allow(unsafe_code)]`; `core` forbids it.
-- No hard-coded colours, fonts or text styles: use `ui_kit::theme` tokens (`tests/design_tokens.rs` enforces it).
-- Functions at most 60 lines, files at most 400 lines (`check-architecture.sh` enforces the file limit; split by responsibility).
-- Derive or implement `Debug` for every public type. Public functions returning `Result` get a `# Errors` section.
-- Long-running work goes off the UI thread with progress and cancel (target; see `docs/architecture.md`, Threading).
-- New logic in `core` and pure UI models come with unit tests.
+
+- One responsibility per module. Functions at most 60 lines; Rust files at most 400.
+- No production `unwrap`, `expect`, `panic`, numeric casts outside adapters or broad silent error catches.
+- Use typed core/app/IO errors, never new `Result<_, String>` APIs.
+- Unsafe only in explicitly allowed FFI modules; core forbids it.
+- Derive/implement Debug for public types; Result APIs document errors.
+- Long IO runs off the UI thread with progress/cancel; cancellation cannot undo a committed write.
+- Add focused tests for new portable/model behavior and data-loss edge cases.
+- Keep the owner's approved 8 MiB file / 64 KiB UTF-8 line checkpoint limits until explicitly changed.
 
 ## Workflow
-- Changes touching more than 2 files: write a short plan first and wait for approval.
-- No new dependencies without asking.
-- Decisions the owner delegated (naming, placement, small refactors) go in `docs/decisions.md`, one line each.
-- Stop at a numbered checkpoint only when the plan has one; otherwise keep going.
-- Testing the UI: use a separate virtual desktop, never steal focus or mouse, never touch the real `%APPDATA%\notepp`
-  profile (use a copy via `APPDATA=...`), and close what you open.
-- Before declaring done, run `bash scripts/check-all.sh`. It runs, in both workspaces: `cargo fmt --all -- --check`,
-  `cargo clippy --all-targets` (errors fail; `STRICT=1` adds `-D warnings`), `cargo test`, and
-  `scripts/check-architecture.sh`. Both workspaces are at zero warnings: run with `STRICT=1` so it stays that way.
 
-## Pitfalls
-- Kill `notepp-wx.exe` before rebuilding (the exe is locked); a running instance blocks test launches (use `--new-instance`).
-- PowerShell: backticks inside double-quoted strings are escapes; use the edit tool for code with backticks. Several
-  source files have mixed CRLF/LF endings; edit with the edit tool or match both.
-- `rustfmt.toml` sets `max_width = 160`; run `cargo fmt --all` in both workspaces.
+- More than two files: short plan and approval first. No new dependencies without asking.
+- Preserve uncommitted work; do not revert or discard unrelated changes.
+- Log small delegated decisions in `docs/decisions.md`.
+- Before done, run `STRICT=1 bash scripts/check-all.sh` using Git Bash, not the WSL stub.
+- The gate checks core and GPUI fmt/Clippy/tests/build, retained web regressions and architecture.
+- Format both workspaces (`cargo fmt --all`); rustfmt max_width is 160.
+- UI acceptance uses a separate virtual desktop and the isolated profile; never steal focus/mouse or use the real profile.
+- Close what you open. A running app can lock its executable; ask before terminating any process and target a specific PID.
+- Automated checks are not native visual/IME/DPI acceptance, feature parity or merge approval.
+
+## Windows environment
+
+Use the GNU Rust toolchain and MinGW GCC/binutils. On this machine:
+`PATH=D:\toolchains\mingw64\bin;...`,
+`CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=D:\toolchains\mingw64\bin\gcc.exe`.
+The editor engine needs no vendor C++ build or wx-specific toolchain setup.

@@ -184,7 +184,7 @@ fn an_unknown_tool_is_refused() {
 fn every_tool_in_the_table_is_carried_out() {
     let mut ws = workspace();
     for tool in crate::mcp::tools::all() {
-        let message = ws.agent_call(Level::Edit, tool.name, &json!({})).err().map(|e| e.to_string()).unwrap_or_default();
+        let message = ws.agent_call(Level::Edit, tool.name, &json!({})).err().map_or_default(|e| e.to_string());
         assert!(!message.contains("no tool"), "{}: {message}", tool.name);
     }
 }

@@ -37,12 +37,22 @@ mod editing;
 mod favourites;
 mod file_io;
 mod floats;
+mod image_job;
+pub use image_job::PreparedImageOpen;
 mod save_as;
+mod save_job;
+pub use save_job::{PreparedSave, PreparedTextSave, SaveOutcome};
+mod protected_job;
+pub use protected_job::PreparedProtectedOpen;
+mod protected_recovery;
+pub use protected_recovery::PreparedProtectedRecovery;
 mod session_ops;
+mod tab_search;
 mod tabs;
 mod title_path;
 mod view_ops;
 mod word;
+pub use word::PreparedWordOpen;
 
 /// How many recently closed files are remembered.
 pub const MAX_CLOSED: usize = 20;

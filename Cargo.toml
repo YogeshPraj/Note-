@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/core"]
-# The wxWidgets shell is a separate workspace: they need a different compiler (see wx/README.md).
-exclude = ["wx", "vendor"]
+# The native GPUI application uses its own build target.
+exclude = ["gpui"]
 
 [workspace.package]
 version = "2.4.5"

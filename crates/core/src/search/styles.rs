@@ -77,20 +77,30 @@ pub fn clear_style<S: Send>(s: &S, slot: Option<usize>) {
 
 /// The coloured ranges of one style slot, in order.
 pub fn style_ranges<S: Send>(s: &S, slot: usize) -> Vec<Span> {
+    let (mut out, mut p) = (Vec::new(), 0usize);
+    while let Some(range) = next_style_range(s, slot, p) {
+        p = range.1;
+        out.push(range);
+    }
+    out
+}
+
+/// The first styled range at or after `from`, for incremental native collection.
+pub fn next_style_range<S: Send>(s: &S, slot: usize, from: usize) -> Option<Span> {
     let ind = style_indicator(slot);
     let len = crate::num::to_usize(sci::length(s).max(0));
-    let (mut out, mut p) = (Vec::new(), 0usize);
+    let mut p = from;
     while p < len {
         let end = crate::num::to_usize(s.send(sci::SCI_INDICATOREND, ind, crate::num::to_isize(p)).max(0));
         if end <= p {
-            break;
+            return None;
         }
         if s.send(sci::SCI_INDICATORVALUEAT, ind, crate::num::to_isize(p)) != 0 {
-            out.push((p, end));
+            return Some((p, end));
         }
         p = end;
     }
-    out
+    None
 }
 
 /// The range after (or, backwards, before) `from`, wrapping around.

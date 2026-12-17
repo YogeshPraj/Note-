@@ -8,6 +8,16 @@ use crate::menu::MenuSpec;
 use crate::sci::Send;
 use crate::workspace::{TAB_COLORS, TabKind, Workspace};
 
+/// Default editor menu, shared by native shells and their configuration editors.
+pub const DEFAULT_EDITOR: &str = "# Right-click menu of the editor. One command per line, as named in the Command Palette;\n\
+# a line with just - makes a separator. Save the file and the next right-click uses it.\n\
+Edit: Cut\nEdit: Copy\nEdit: Paste\nEdit: Delete\nEdit: Select All\n-\n\
+Edit: Open Selected File\nEdit: Search Selection on Internet\n-\n\
+Edit: Toggle Line Comment\nEdit: Block Comment\nEdit: Block Uncomment\n-\n\
+Edit: UPPERCASE\nEdit: lowercase\nEdit: Proper Case\n-\n\
+Search: Style All Occurrences of Token (1st)\nSearch: Clear all Styles\n-\n\
+View: Fold All\nView: Unfold All\n";
+
 /// What a tab's menu depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TabFacts {

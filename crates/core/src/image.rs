@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 use crate::textools::{base64_decode, base64_encode};
 
+pub mod prepare;
+pub mod protocol;
+
 /// Largest picture file opened as a picture tab. A bigger one opens as text, as before.
 pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 

@@ -92,3 +92,25 @@ fn a_file_that_is_not_a_word_file_does_not_open() {
     assert_eq!(ws.tabs.len(), before);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn prepared_word_import_uses_the_same_copy_policy_and_rejects_corrupt_input() {
+    let path = std::env::temp_dir().join("prepared-report.docx");
+    let source = path.clone();
+    let prepared = std::thread::spawn(move || {
+        let bytes = crate::docx::from_markdown("# Imported\n\nEditable text").unwrap();
+        PreparedWordOpen::from_bytes(source, &bytes).unwrap()
+    })
+    .join()
+    .unwrap();
+    let mut ws = Workspace::new(FakeSci::default());
+    ws.new_tab();
+    ws.open_prepared_word(prepared);
+    assert_eq!(ws.tabs.len(), 1);
+    assert_eq!(ws.tabs[0].title, "prepared-report.md");
+    assert_eq!(ws.tabs[0].lang, "markdown");
+    assert!(ws.tabs[0].path.is_none());
+    assert_eq!(ws.recent[0], path);
+    assert!(PreparedWordOpen::from_bytes(PathBuf::from("broken.docx"), b"broken zip").is_err());
+    assert_eq!(ws.tabs.len(), 1);
+}

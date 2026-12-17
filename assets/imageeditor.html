@@ -60,7 +60,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
     <label title="Fill colour">Fill <input id="fill" type="color" value="#ffffff"><input id="nofill" type="checkbox" checked title="No fill"> none</label>
     <label title="Line colour">Line <input id="line" type="color" value="#e53935"></label>
     <label title="Line thickness (block size for Hide)">Line thickness <input id="thick" type="number" min="1" max="60" value="3"></label>
-    <label title="Text size">Text size <input id="fsize" type="number" min="8" max="200" value="22"></label>
+    <label><span id="size-label">Text size</span> <input id="fsize" type="number" min="8" max="200" value="22"></label>
   </div>
 </div>
 <div id="left"></div>
@@ -85,6 +85,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   var undoStack = [], redoStack = [], crop = null, stateTimer = 0, dragging = false;
   var photo = { x: 0, y: 0, w: 0, h: 0 };                         // where the original picture sits on the canvas
   var style = { line: '#e53935', fill: null, w: 3, fs: 22 };
+  var stepSize = 16;
 
   /* ---- icons for the tool bar (drawn here, 24 x 24) ---- */
   var ICONS = {
@@ -141,6 +142,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   window.addEventListener('keydown', function (e) {
     var typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT');
     if (e.key === 'Tab' && e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); post(e.shiftKey ? 'tab:prev' : 'tab:next'); return; }
+    if (e.key === 'F6' && !e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); post(e.shiftKey ? 'area:prev' : 'area:next'); return; }
     if ((e.altKey && !e.ctrlKey && /^[a-z0-9]$/i.test(e.key)) || (e.key === 'F10' && !e.altKey && !e.ctrlKey && !e.shiftKey)) { e.preventDefault(); e.stopPropagation(); post('menu:' + (e.key === 'F10' ? '' : e.key)); return; }
     if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
       e.preventDefault(); e.stopPropagation(); commitText();
@@ -245,7 +247,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   }
   function handlesOf(o) {
     if (o.t === 'line' || o.t === 'arrow') return [{ x: o.x1, y: o.y1, k: 'p1' }, { x: o.x2, y: o.y2, k: 'p2' }];
-    if (o.t === 'free' || o.t === 'step' || o.t === 'text') return [];
+    if (o.t === 'free' || o.t === 'text') return [];
     var b = box(o), hs = [{ x: b.x, y: b.y, k: 'tl' }, { x: b.x + b.w, y: b.y, k: 'tr' }, { x: b.x, y: b.y + b.h, k: 'bl' }, { x: b.x + b.w, y: b.y + b.h, k: 'br' }];
     if (o.t === 'bubble') hs.push({ x: o.tx, y: o.ty, k: 'tail' });
     return hs;
@@ -272,6 +274,56 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
     });
   }
   function snap() { return { base: base, objects: cloneObjects(objects), photo: { x: photo.x, y: photo.y, w: photo.w, h: photo.h } }; }
+  var documentId = null, documentEpoch = 0;
+  var canvasData = new WeakMap(), stateOutput = Promise.resolve(), stateFailure = false;
+  function sceneData() {
+    var canvases = [], indices = new Map();
+    function canvas(c) {
+      if (!indices.has(c)) {
+        if (!canvasData.has(c)) canvasData.set(c, c.toDataURL('image/png'));
+        indices.set(c, canvases.length); canvases.push(canvasData.get(c));
+      }
+      return indices.get(c);
+    }
+    function snapshot(s) {
+      return { base: canvas(s.base), photo: s.photo, objects: s.objects.map(function (o) {
+        var q = Object.assign({}, o); if (q.image) q.image = canvas(q.image); return q;
+      }) };
+    }
+    var current = snapshot(snap()), undo = undoStack.map(snapshot), redo = redoStack.map(snapshot);
+    return JSON.stringify({ version: 1, canvases: canvases, current: current, undo: undo, redo: redo, stepSize: stepSize });
+  }
+  function restoreScene(text) {
+    var data = JSON.parse(text), epoch = documentEpoch;
+    if (data.version !== 1 || !Array.isArray(data.canvases)) throw new Error('Unsupported editable picture scene.');
+    agentLoading = true;
+    return Promise.all(data.canvases.map(function (url) {
+      return new Promise(function (resolve, reject) {
+        var image = new Image();
+        image.onload = function () {
+          if (!validSize(image.width, image.height)) { reject(new Error('Editable picture exceeds the canvas limit.')); return; }
+          var c = document.createElement('canvas'); c.width = image.width; c.height = image.height;
+          c.getContext('2d').drawImage(image, 0, 0); canvasData.set(c, url); resolve(c);
+        };
+        image.onerror = function () { reject(new Error('Cannot read an editable picture layer.')); };
+        if (typeof url !== 'string' || !url.startsWith('data:image/png;base64,')) reject(new Error('Invalid editable picture layer.'));
+        else image.src = url;
+      });
+    })).then(function (canvases) {
+      if (epoch !== documentEpoch) return;
+      function snapshot(s) {
+        if (!s || !canvases[s.base] || !Array.isArray(s.objects) || !s.photo) throw new Error('Invalid editable picture scene.');
+        return { base: canvases[s.base], photo: s.photo, objects: s.objects.map(function (o) {
+          var q = Object.assign({}, o);
+          if (q.t === 'image') { if (!canvases[q.image]) throw new Error('Missing picture layer.'); q.image = canvases[q.image]; }
+          return q;
+        }) };
+      }
+      var current = snapshot(data.current), undo = data.undo.map(snapshot), redo = data.redo.map(snapshot);
+      showLoaded(); stepSize = Math.max(8, Math.min(200, data.stepSize || 16));
+      undoStack = undo; redoStack = redo; apply(current); buttons(); fitZoom(); agentLoaded();
+    });
+  }
   function apply(s) { base = s.base; photo = { x: s.photo.x, y: s.photo.y, w: s.photo.w, h: s.photo.h }; objects = cloneObjects(s.objects); sel = null; setSize(base.width, base.height); redraw(); showProps(); }
   function pushUndo() { undoStack.push(snap()); redoStack = []; if (undoStack.length > 60) undoStack.shift(); buttons(); }
   function undo() { if (!undoStack.length) return; cancelCrop(); commitText(); redoStack.push(snap()); apply(undoStack.pop()); changed(); buttons(); }
@@ -302,10 +354,24 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   function toBase64(blob, done) { var fr = new FileReader(); fr.onload = function () { done(String(fr.result).split(',')[1] || ''); }; fr.readAsDataURL(blob); }
   function emitNow(edited, then) {
     clearTimeout(stateTimer); stateTimer = 0;
-    pic.toBlob(function (b) {
-      if (!b) { if (then) then(); return; }
-      toBase64(b, function (s) { post('state:' + (edited ? '1' : '0') + ':' + s); if (then) then(); });
-    }, 'image/png');
+    var tab = documentId, scene;
+    try { if (tab !== null) scene = sceneData(); }
+    catch (e) { stateFailure = true; post('error:Cannot preserve editable picture: ' + e.message); return; }
+    var encoded = new Promise(function (resolve, reject) {
+      pic.toBlob(function (b) {
+        if (!b) { reject(new Error('Cannot encode the picture.')); return; }
+        var reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result).split(',')[1]); };
+        reader.onerror = function () { reject(new Error('Cannot read the encoded picture.')); };
+        reader.readAsDataURL(b);
+      }, 'image/png');
+    });
+    stateOutput = stateOutput.then(function () { return encoded; }).then(function (s) {
+      stateFailure = false;
+      if (tab === null) post('state:' + (edited ? '1' : '0') + ':' + s);
+      else post('document-state:' + JSON.stringify({ tab: tab, edited: edited, content: s, scene: scene }));
+      if (then) then();
+    }).catch(function (e) { stateFailure = true; post('error:' + e.message); });
   }
   function changed() { loaded = true; buttons(); status(); clearTimeout(stateTimer); stateTimer = setTimeout(function () { emitNow(true); }, 150); }
   function save() { if (!loaded) return; commitText(); emitNow(true, function () { post('save'); }); }
@@ -323,6 +389,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   /* ---- whole-picture operations (the objects are flattened into the picture first) ---- */
   function composite() { sel = null; redraw(); var c = document.createElement('canvas'); c.width = pic.width; c.height = pic.height; c.getContext('2d').drawImage(pic, 0, 0); return c; }
   function transform(w, h, draw) {
+    if (!validSize(w, h)) { post('error:Canvas limit: 16000 pixels per side / 64 million pixels.'); return; }
     commitText(); cancelCrop(); pushUndo();
     var src = composite(), out = document.createElement('canvas'); out.width = w; out.height = h;
     var g = out.getContext('2d'); g.save(); draw(g, src); g.restore();
@@ -341,6 +408,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   $('rh').oninput = function () { if ($('rlock').checked) $('rw').value = Math.max(1, Math.round($('rh').value * pic.width / pic.height)); };
   $('rok').onclick = function () {
     var w = Math.min(16000, Math.max(1, Math.round(+$('rw').value))), h = Math.min(16000, Math.max(1, Math.round(+$('rh').value)));
+    if (!validSize(w, h)) { post('error:Canvas limit: 16000 pixels per side / 64 million pixels.'); return; }
     $('resize').style.display = 'none';
     if (w === pic.width && h === pic.height) return;
     transform(w, h, function (g, s) { g.imageSmoothingQuality = 'high'; g.drawImage(s, 0, 0, w, h); });
@@ -359,7 +427,9 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
   function showProps() {
     ['line', 'fill', 'thick', 'fsize', 'nofill'].forEach(function (id) { $(id).disabled = !!sel && sel.t === 'image'; });
     var o = sel || style; $('line').value = o.line; $('nofill').checked = !o.fill; if (o.fill) $('fill').value = o.fill;
-    $('thick').value = o.w; $('fsize').value = o.fs;
+    var step = sel ? sel.t === 'step' : tool === 'step';
+    $('size-label').textContent = step ? 'Number size' : 'Text size';
+    $('thick').value = o.w; $('fsize').value = !sel && step ? stepSize : o.fs;
   }
   var propUndone = false;
   function prop(fn) {
@@ -374,7 +444,13 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
         else if (id === 'fill') { o.fill = $('fill').value; $('nofill').checked = false; }
         else if (id === 'nofill') o.fill = $('nofill').checked ? null : $('fill').value;
         else if (id === 'thick') o.w = Math.max(1, +$('thick').value || 1);
-        else if (id === 'fsize') o.fs = Math.max(8, +$('fsize').value || 22);
+        else if (id === 'fsize') {
+          var size = Math.min(200, Math.max(8, +$('fsize').value || 8));
+          if (sel ? sel.t === 'step' : tool === 'step') {
+            stepSize = size;
+            if (sel) o.fs = size;
+          } else o.fs = size;
+        }
       });
     });
     $(id).addEventListener('change', function () { propUndone = false; });
@@ -407,7 +483,8 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
     else { o.x1 += dx; o.y1 += dy; if (o.x2 != null) { o.x2 += dx; o.y2 += dy; } if (o.tx != null) { o.tx += dx; o.ty += dy; } }
   }
   function resizeBy(o, k, p) {
-    if (k === 'p1') { o.x1 = p.x; o.y1 = p.y; } else if (k === 'p2') { o.x2 = p.x; o.y2 = p.y; }
+    if (o.t === 'step') o.fs = stepSize = Math.min(200, Math.max(8, Math.max(Math.abs(p.x - o.x1), Math.abs(p.y - o.y1)) / 0.9));
+    else if (k === 'p1') { o.x1 = p.x; o.y1 = p.y; } else if (k === 'p2') { o.x2 = p.x; o.y2 = p.y; }
     else if (k === 'tail') { o.tx = p.x; o.ty = p.y; }
     else {
       var b = box(o), x1 = b.x, y1 = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
@@ -423,7 +500,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
     if (t === 'hide') o.w = Math.max(5, style.w * 2);
     if (t === 'rect' || t === 'oval' || t === 'bubble') o.fill = style.fill;
     if (t === 'text') o.text = '';
-    if (t === 'step') o.n = objects.filter(function (q) { return q.t === 'step'; }).length + 1;
+    if (t === 'step') { o.fs = stepSize; o.n = nextNumber(); }
     return o;
   }
 
@@ -500,6 +577,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
     function up() {
       window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); ns.style.display = 'none';
       if (r.w === W && r.h === H && !r.x && !r.y) { status(); return; }
+      if (!validSize(r.w, r.h)) { status(); post('error:Canvas limit: 16000 pixels per side / 64 million pixels.'); return; }
       pushUndo();
       var out = document.createElement('canvas'); out.width = r.w; out.height = r.h;
       var g = out.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, r.w, r.h); g.drawImage(base, -r.x, -r.y);
@@ -545,7 +623,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
         if (k) resizeBy(o, k, p); else moveBy(o, p.x - last.x, p.y - last.y);
         last = p; redraw();
       }
-      function up() { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); if (!first) changed(); }
+      function up() { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); if (!first) { showProps(); changed(); } }
       window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); return;
     }
     if (tool === 'crop') { crop = { x: 0, y: 0, w: 0, h: 0 }; $('cropbar').style.display = 'none'; }
@@ -636,7 +714,7 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
     },
     add_annotations: function (id, a) {
       needPicture();
-      var steps = objects.filter(function (q) { return q.t === 'step'; }).length, made = imageAgent.toObjects(a.items, style, steps);
+      var steps = nextNumber() - 1, made = imageAgent.toObjects(a.items, style, steps);
       commitText(); cancelCrop(); pushUndo();
       made.forEach(function (o) { objects.push(named(o)); });
       agentChanged(id, { annotations: made.map(function (o) { return { id: o.id, type: imageAgent.describe(o).type }; }) });
@@ -671,9 +749,15 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
       run(id, (op && op.args) || {});
     } catch (e) { agentReply(id, { error: e.message }); }
   }
-  function agentLoaded() { agentLoading = false; agentWaiting.splice(0).forEach(function (w) { agentRun(w.id, w.op); }); }
+  function agentLoaded() {
+    agentLoading = false;
+    if (loaded && documentId !== null) post('document-loaded:' + documentId);
+    agentWaiting.splice(0).forEach(function (w) { agentRun(w.id, w.op); });
+  }
 
   function showLoaded() { loaded = true; photo = { x: 0, y: 0, w: base.width, h: base.height }; undoStack = []; redoStack = []; objects = []; sel = null; cancelCrop(); editing = null; tb.style.display = 'none'; redraw(); fitZoom(); buttons(); layout(); }
+  function nextNumber() { return objects.reduce(function (n, o) { return o.t === 'step' ? Math.max(n, o.n) : n; }, 0) + 1; }
+  function validSize(w, h) { return Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && w <= 16000 && h <= 16000 && w * h <= 64000000; }
   function pastePixels(w, h, b64) {
     try {
       if (!loaded || agentLoading) throw new Error('The picture is still loading. Try pasting again when it is ready.');
@@ -704,25 +788,56 @@ input[type=number] { width:54px; height:22px; border:1px solid var(--barborder);
     }
   }
   window.np = {
+    document: function (id) {
+      id = String(id);
+      if (documentId !== null && loaded && !agentLoading) {
+        commitText();
+        if (stateTimer) emitNow(true);
+      }
+      documentEpoch++; documentId = id;
+      loaded = false; stepSize = 16;
+    },
+    restore: function (scene, mime, b64) {
+      if (!scene) { window.np.load(mime, b64); return; }
+      try { restoreScene(scene).catch(function (e) { agentLoading = false; post('error:' + e.message); }); }
+      catch (e) { agentLoading = false; post('error:' + e.message); }
+    },
     pastePixels: pastePixels,
+    commit: function (token) {
+      if (!loaded || agentLoading) { post('error:The picture is still loading; cannot commit edits yet.'); return; }
+      commitText();
+      if (stateTimer || stateFailure) emitNow(true, function () { post('page-committed:' + token); });
+      else stateOutput.then(function () { if (!stateFailure) post('page-committed:' + token); });
+    },
     load: function (mime, b64) {
-      var img = new Image();
+      var img = new Image(), epoch = documentEpoch;
       img.onload = function () {
+        if (epoch !== documentEpoch) return;
+        if (!validSize(img.naturalWidth, img.naturalHeight)) { agentLoading = false; post('error:Picture exceeds the canvas limit.'); return; }
         base = document.createElement('canvas'); base.width = img.naturalWidth; base.height = img.naturalHeight; base.getContext('2d').drawImage(img, 0, 0);
         setSize(base.width, base.height); showLoaded();
         if (mime !== 'image/png') emitNow(false);        // from now on the app holds a PNG
         agentLoaded();
       };
-      img.onerror = function () { $('status').textContent = 'This picture could not be read'; agentLoaded(); };
+      img.onerror = function () {
+        if (epoch !== documentEpoch) return;
+        $('status').textContent = 'This picture could not be read';
+        post('error:This picture could not be read.');
+        agentLoaded();
+      };
+      loaded = false;
       agentLoading = true;
       img.src = 'data:' + mime + ';base64,' + b64;
     },
     loadPixels: function (w, h, captured, b64) {
+      if (!validSize(w, h)) { post('error:Picture exceeds the canvas limit.'); return; }
       var bin = atob(b64), data = new Uint8ClampedArray(w * h * 4);
+      if (bin.length !== data.length) { post('error:Invalid picture pixel data.'); return; }
       for (var i = 0; i < data.length; i++) data[i] = bin.charCodeAt(i);
       base = document.createElement('canvas'); base.width = w; base.height = h; base.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
       setSize(w, h); showLoaded(); emitNow(false);
       if (captured) choose(chosen && ICONS[chosen] ? chosen : 'free');
+      agentLoaded();
     },
     // An agent's request. A picture still loading is finished first, so the request is about the right picture.
     agent: function (id, op) { if (agentLoading) agentWaiting.push({ id: id, op: op }); else agentRun(id, op); },

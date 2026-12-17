@@ -68,6 +68,23 @@ fn picture(format: ::image::ImageFormat) -> Vec<u8> {
 }
 
 #[test]
+fn prepared_picture_import_keeps_shared_naming_and_rejects_corruption() {
+    let path = PathBuf::from("prepared-photo.tiff");
+    let bytes = picture(::image::ImageFormat::Tiff);
+    let prepared = PreparedImageOpen::from_bytes(path.clone(), &bytes).unwrap();
+    let mut ws = workspace();
+    ws.open_prepared_image(prepared);
+    let tab = &ws.tabs[ws.active];
+    assert_eq!(tab.title, "prepared-photo.tiff");
+    assert_eq!(tab.path.as_ref(), Some(&path));
+    assert_eq!(crate::image::content_mime(&tab.content), "image/png");
+    assert!(!ws.is_dirty(ws.active));
+    assert_eq!(ws.recent[0], path);
+    assert!(PreparedImageOpen::from_bytes(PathBuf::from("bad.png"), &PNG).is_err());
+    assert!(PreparedImageOpen::from_bytes(PathBuf::from("no-signature.tga"), &picture(::image::ImageFormat::Tga)).is_ok());
+}
+
+#[test]
 fn a_picture_is_saved_as_the_type_its_file_name_asks_for() {
     let dir = std::env::temp_dir().join(format!("npp_img_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
@@ -122,7 +139,7 @@ fn an_unsaved_picture_survives_a_restart_and_a_saved_one_comes_from_its_file() {
     let _ = std::fs::create_dir_all(&dir);
     let mut ws = workspace();
     ws.new_image(crate::image::to_content(&PNG));
-    let snap = ws.snapshot();
+    let snap = ws.snapshot().unwrap();
     let saved = snap.tabs.iter().find(|t| t.kind == "image").expect("the picture is in the session");
     assert_eq!(saved.text.as_deref(), Some(crate::image::to_content(&PNG).as_str()));
     let mut again = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
@@ -134,10 +151,34 @@ fn an_unsaved_picture_survives_a_restart_and_a_saved_one_comes_from_its_file() {
     std::fs::write(&file, PNG).unwrap();
     let mut third = workspace();
     third.open_path(&NoUi, &file);
-    let snap = third.snapshot();
+    let snap = third.snapshot().unwrap();
     let entry = snap.tabs.iter().find(|t| t.kind == "image").expect("the opened picture is in the session");
     assert_eq!((entry.text.as_deref(), entry.path.as_deref()), (None, file.to_str()));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn saved_images_keep_their_editable_scene_until_explicit_disk_reload() {
+    let dir = std::env::temp_dir().join(format!("notepp-image-scene-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("scene.png");
+    let png = picture(::image::ImageFormat::Png);
+    std::fs::write(&file, &png).unwrap();
+    let mut ws = workspace();
+    ws.open_path(&NoUi, &file);
+    let index = ws.active;
+    let scene = r#"{"version":1,"current":{"objects":[{"type":"step","number":1}]}}"#;
+    ws.tabs[index].image_scene = Some(scene.into());
+    let snapshot = ws.snapshot().unwrap();
+    let entry = snapshot.tabs.iter().find(|t| t.kind == "image").unwrap();
+    assert_eq!(entry.text.as_deref(), Some(crate::image::to_content(&png).as_str()), "the scene needs its raster even after saving");
+    let mut restored = workspace();
+    restored.restore(&NoUi, &snapshot);
+    assert_eq!(restored.tabs.iter().find(|t| t.kind == TabKind::Image).unwrap().image_scene.as_deref(), Some(scene));
+    assert!(ws.reload_from_disk(&NoUi));
+    assert!(ws.tabs[index].image_scene.is_none(), "discarded annotations must not override a disk reload");
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }
 
 #[test]

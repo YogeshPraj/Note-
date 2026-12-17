@@ -260,6 +260,19 @@ fn security(f: &Facts) -> Page {
                 0,
                 1440,
             ),
+            heading("Clipboard history"),
+            toggle(
+                "clipboard_history_enabled",
+                "Collect clipboard history",
+                "Off by default. Collects text copied in any application while Note++ runs, including in the system tray. Kept only in memory. Turning this off clears history; it does not change the system clipboard.",
+                f.settings.clipboard_history_enabled,
+            ),
+            button(
+                "clipboard_history_clear",
+                "Clear clipboard history",
+                "Keeps up to 50 entries and 4 MiB total (UTF-8). Entries over 1 MiB are skipped with a notice, never truncated. Oldest entries are removed when limits are reached. Clearing leaves the system clipboard unchanged.",
+                "Clear history",
+            ),
         ],
     )
 }

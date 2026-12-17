@@ -86,7 +86,10 @@ impl Profile {
 }
 
 pub fn display_fingerprint(fp: &str) -> String {
-    if fp.len() == 8 { format!("{}-{}", &fp[..4], &fp[4..]) } else { fp.to_string() }
+    match (fp.len(), fp.get(..4), fp.get(4..)) {
+        (8, Some(first), Some(last)) => format!("{first}-{last}"),
+        _ => fp.to_string(),
+    }
 }
 
 /// The JSON that is a protected file on disk.
@@ -245,7 +248,11 @@ pub fn encrypt_text(text: &str, dek: &Dek, original_ext: &str) -> Result<String,
 }
 
 pub fn decrypt_envelope(env: &Envelope, dek: &Dek) -> Result<String, Error> {
-    let inner = dek.cipher().decrypt(Nonce::from_slice(&b64d(&env.iv)?), b64d(&env.ct)?.as_slice()).map_err(|_| Error::Decryption)?;
+    let iv = b64d(&env.iv)?;
+    if iv.len() != IV_BYTES || env.version != 1 || env.alg != "AES-256-GCM" || !matches!(env.compression.as_str(), "gzip" | "") {
+        return Err(Error::Decryption);
+    }
+    let inner = dek.cipher().decrypt(Nonce::from_slice(&iv), b64d(&env.ct)?.as_slice()).map_err(|_| Error::Decryption)?;
     let plain = if env.compression == "gzip" {
         let mut out = Vec::new();
         GzDecoder::new(inner.as_slice()).read_to_end(&mut out).map_err(|e| Error::Corrupt(e.to_string()))?;

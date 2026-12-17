@@ -38,6 +38,9 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Directories never worth indexing (same list the Electron app skips).
 const SKIP: [&str; 14] = ["node_modules", "target", ".git", ".svn", ".hg", "dist", "build", "out", ".next", ".cache", ".vscode", ".idea", "__pycache__", "bin"];
 
+mod scan;
+pub use scan::scan_files_cancellable;
+
 /// The nearest ancestor of `start` (up to 8 levels) containing `.git`, else `start`.
 pub fn project_root(start: &Path) -> PathBuf {
     let mut dir = start;
@@ -55,28 +58,7 @@ pub fn project_root(start: &Path) -> PathBuf {
 
 /// Breadth-first scan of `root`, shallow files first, up to `limit` files.
 pub fn scan_files(root: &Path, limit: usize) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut queue = std::collections::VecDeque::from([root.to_path_buf()]);
-    while let Some(dir) = queue.pop_front() {
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        let mut entries: Vec<_> = rd.flatten().collect();
-        entries.sort_by_key(std::fs::DirEntry::file_name);
-        for e in entries {
-            let Ok(ft) = e.file_type() else { continue };
-            let name = e.file_name().to_string_lossy().into_owned();
-            if ft.is_dir() {
-                if !SKIP.contains(&name.as_str()) {
-                    queue.push_back(e.path());
-                }
-            } else {
-                out.push(e.path());
-                if out.len() >= limit {
-                    return out;
-                }
-            }
-        }
-    }
-    out
+    scan::skipping_errors(root, limit)
 }
 
 /// Most files Quick Open lists from a folder.

@@ -159,3 +159,41 @@ pub fn import_theme(s: &mut Settings, json: &str) -> Result<usize, Error> {
     }
     if taken == 0 { Err(Error::ThemeNoColours) } else { Ok(taken) }
 }
+
+/// Import a theme without silently discarding invalid known colour roles.
+///
+/// # Errors
+/// The JSON or a palette/colour value is invalid, or the theme contains no known colours.
+pub fn import_theme_checked(s: &mut Settings, json: &str) -> Result<usize, Error> {
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()))?;
+    for palette in ["light", "dark"] {
+        if let Some(side) = value.get(palette) {
+            let side = side.as_object().ok_or_else(|| Error::Json(format!("The {palette} palette must be an object.")))?;
+            for (_, key) in settings::ROLES {
+                if let Some(value) = side.get(*key)
+                    && value.as_str().and_then(settings::parse_hex).is_none()
+                {
+                    return Err(Error::Json(format!("{palette}/{key}: expected an opaque #RRGGBB colour.")));
+                }
+            }
+        }
+    }
+    let mut imported = s.clone();
+    let count = import_theme(&mut imported, json)?;
+    *s = imported;
+    Ok(count)
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+    #[test]
+    fn strict_theme_import_never_applies_a_partially_invalid_palette() {
+        let mut settings = Settings::default();
+        let original = settings.clone();
+        assert!(import_theme_checked(&mut settings, r##"{"light":{"fg":"#123456"},"dark":{"bg":"#bad"}}"##).is_err());
+        assert_eq!(settings, original);
+        assert!(import_theme_checked(&mut settings, r#"{"light":[]}"#).is_err());
+        assert_eq!(import_theme_checked(&mut settings, r##"{"light":{"fg":"#123456"},"dark":{"fg":"#654321"}}"##).unwrap(), 2);
+    }
+}

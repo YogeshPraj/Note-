@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+mod buffers;
+pub use buffers::SnapshotBuffers;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SessionTab {
@@ -10,6 +12,8 @@ pub struct SessionTab {
     pub path: Option<String>,
     /// Present only when the buffer differs from disk or has never been saved.
     pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_scene: Option<String>,
     pub caret: usize,
     pub top: usize,
     pub enc: String,
@@ -192,7 +196,24 @@ pub fn migrate_legacy_native() {
 
 impl Session {
     pub fn load(path: &std::path::Path) -> Option<Session> {
-        let root: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        Self::load_checked(path).ok().flatten()
+    }
+
+    /// Read a session, distinguishing a missing file from unreadable or corrupt recovery data.
+    ///
+    /// # Errors
+    /// Reports file access failures and malformed session data.
+    pub fn load_checked(path: &std::path::Path) -> std::io::Result<Option<Session>> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let root = serde_json::from_str(&text).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        Self::from_root(&root).map(Some).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "The session has no valid tab list."))
+    }
+
+    fn from_root(root: &serde_json::Value) -> Option<Session> {
         let mut tabs = Vec::new();
         let mut kept = Vec::new();
         let mut active = 0;
@@ -269,12 +290,13 @@ impl Session {
             window: self.window,
         };
         let root = serde_json::json!({ "tabs": tabs, "native": extras });
-        // Write-then-rename so a crash mid-write can't leave a truncated session.
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_string(&root).map_err(std::io::Error::other)?)?;
-        std::fs::rename(&tmp, path)
+        if Self::load_checked(path).is_ok_and(|s| s.is_some()) {
+            recovery::write(&path.with_extension("json.bak"), &std::fs::read(path)?)?;
+        }
+        recovery::write(path, &serde_json::to_vec(&root).map_err(std::io::Error::other)?)
     }
 }
 
+mod recovery;
 #[cfg(test)]
 mod tests;

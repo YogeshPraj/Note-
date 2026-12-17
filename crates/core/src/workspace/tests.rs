@@ -1,6 +1,9 @@
 use super::*;
 use std::cell::Cell;
 
+mod save_job;
+mod startup;
+
 /// A stand-in for Scintilla that tracks which document the view shows.
 #[derive(Default)]
 struct FakeSci {
@@ -85,6 +88,7 @@ fn tabs_not_opened_this_time_stay_in_the_session() {
         title: title.into(),
         path: None,
         text: Some(text.into()),
+        image_scene: None,
         caret: 0,
         top: 0,
         enc: "utf8".into(),
@@ -102,7 +106,7 @@ fn tabs_not_opened_this_time_stay_in_the_session() {
     let mut ws = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
     ws.restore(&NoUi, &s);
     assert_eq!(ws.tabs.len(), 1, "the locked tab is not opened");
-    let snap = ws.snapshot();
+    let snap = ws.snapshot().unwrap();
     assert!(snap.tabs.contains(&locked), "the locked tab's entry, encrypted text and all, is written back");
     assert_eq!(snap.kept, kept);
 }
@@ -111,12 +115,30 @@ fn tabs_not_opened_this_time_stay_in_the_session() {
 fn a_closed_tree_stays_closed_in_the_session() {
     let mut ws = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
     ws.new_tab();
-    assert!(!ws.snapshot().tree_hidden, "the tree shows unless the user closed it");
+    assert!(!ws.snapshot().unwrap().tree_hidden, "the tree shows unless the user closed it");
     ws.tree_hidden = true;
-    let saved = ws.snapshot();
+    let saved = ws.snapshot().unwrap();
     let mut next = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
     next.restore(&NoUi, &saved);
     assert!(next.tree_hidden);
+}
+
+#[test]
+fn prepared_sessions_reject_missing_or_incorrectly_protected_buffers() {
+    let mut ws = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
+    ws.new_tab();
+    let id = ws.tabs[0].id;
+    assert!(ws.snapshot_with_buffers(crate::session::SnapshotBuffers::new(None)).is_err());
+    let mut plain = crate::session::SnapshotBuffers::new(None);
+    plain.insert(id, "unsaved text".into(), false).unwrap();
+    let snapshot = ws.snapshot_with_buffers(plain).unwrap();
+    assert_eq!(snapshot.tabs[0].text.as_deref(), Some("unsaved text"));
+    assert_eq!(snapshot.tabs[0].title, ws.tabs[0].title);
+    ws.tabs[0].encrypted = true;
+    assert!(matches!(ws.snapshot(), Err(crate::error::Error::Locked)));
+    let mut unprotected = crate::session::SnapshotBuffers::new(None);
+    unprotected.insert(id, "must not leak".into(), false).unwrap();
+    assert!(ws.snapshot_with_buffers(unprotected).is_err());
 }
 
 #[test]
@@ -129,7 +151,7 @@ fn with_a_probe_the_editor_never_swaps_documents() {
     ws.attach_probe(FakeSci { shown: Cell::new(7), ..FakeSci::default() });
     let (shown, swaps) = (ws.sci.shown.get(), ws.sci.swaps.get());
     ws.session_fingerprint();
-    ws.snapshot();
+    ws.snapshot().unwrap();
     ws.tab_preview(0, 3, 10);
     assert_eq!(ws.sci.swaps.get(), swaps, "the editor's document was swapped");
     assert_eq!(ws.sci.shown.get(), shown);
@@ -236,7 +258,7 @@ fn a_saved_file_can_be_marked_a_favourite_and_unmarked() {
     assert!(ws.toggle_favourite() && ws.active_is_favourite());
     assert_eq!(ws.favourites, [PathBuf::from("C:\\work\\a.txt")]);
     let file = std::env::temp_dir().join(format!("notepp_fav_{}.json", std::process::id()));
-    ws.snapshot().save(&file).unwrap();
+    ws.snapshot().unwrap().save(&file).unwrap();
     let back = Session::load(&file).unwrap();
     let _ = std::fs::remove_file(&file);
     assert_eq!(back.favourites, ["C:\\work\\a.txt"], "favourites survive a restart");

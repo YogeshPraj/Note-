@@ -27,8 +27,8 @@ use crate::commands::{
     ID_RESTORE_CLOSED, ID_RESULTS, ID_RTL, ID_SAVE, ID_SAVE_COPY, ID_SAVEALL, ID_SAVEAS, ID_SEL_FIND_NEXT, ID_SEL_FIND_PREV, ID_SEL_FOLDER, ID_SEL_OPEN,
     ID_SEL_SEARCH, ID_SELALL, ID_SHORTCUTS, ID_STYLE_ALL_BASE, ID_STYLE_CFG, ID_STYLE_ONE_BASE, ID_SUMMARY, ID_SYM_ALL, ID_SYM_CTRL, ID_SYM_EOL, ID_SYM_INDENT,
     ID_SYM_NONPRINT, ID_SYM_WRAP, ID_SYM_WS, ID_TAB_BASE, ID_THEME, ID_UNCMT_BLOCK, ID_UNCMT_LINE, ID_UNDO, ID_UNFOLD_ALL, ID_UNFOLD_CUR, ID_UNFOLD_LEVEL_BASE,
-    ID_UPDATE_AUTO, ID_UPDATE_CHECK, ID_URL_DEC, ID_URL_ENC, ID_VOL_NEXT, ID_VOL_PREV, ID_WINDOW_DOC_BASE, ID_WINDOW_SORT_BASE, ID_WINDOWS,
-    ID_WORKSPACE_TOGGLE, ID_WRAP, ID_XML_MIN, ID_XML_PRETTY, ID_ZOOMIN, ID_ZOOMOUT, ID_ZOOMRESET,
+    ID_UPDATE_AUTO, ID_UPDATE_CHECK, ID_URL_DEC, ID_URL_ENC, ID_VOL_NEXT, ID_VOL_PREV, ID_WINDOW_SORT_BASE, ID_WINDOWS, ID_WORKSPACE_TOGGLE, ID_WRAP,
+    ID_XML_MIN, ID_XML_PRETTY, ID_ZOOMIN, ID_ZOOMOUT, ID_ZOOMRESET,
 };
 use crate::commands::{ID_BRAIN_CAPTURE, ID_BRAIN_EXPORT, ID_BRAIN_FOLDER, ID_BRAIN_PANEL, ID_BRAIN_SEARCH, ID_BRAIN_SELECTION, ID_BRAIN_TODAY};
 use crate::hash::ALGOS;
@@ -36,7 +36,7 @@ use crate::{edit, settings};
 
 use crate::menu::{Entry as MenuEntry, MenuSpec};
 use crate::menu_provider::{CharsetGroups, ConvertToItems, EncodeInItems, GroupedMenuProvider, Languages, MenuProvider, RecentFiles};
-use crate::tables::{BROWSERS, SLOT_NAMES, WINDOW_DOCS_SHOWN};
+use crate::tables::{BROWSERS, SLOT_NAMES};
 use crate::workspace::SortField;
 
 /// Window > Sort By, in the customary order (also the Windows dialog's sort choice).
@@ -203,23 +203,16 @@ pub struct Menus {
     pub window: M,
 }
 
-/// The Window menu: Sort By, Windows..., then the first nine open documents (the active one is ticked).
-pub fn fill_window_menu(m: M, titles: &[String], active: usize) {
+/// The Window menu: sorting and the searchable list of all open tabs.
+pub fn fill_window_menu(m: M) {
     B::clear(m);
     let sort = B::popup();
     for (i, (name, ..)) in SORTS.iter().enumerate() {
         B::add(sort, ID_WINDOW_SORT_BASE + i, name);
     }
     B::submenu(m, "&Sort By", sort);
-    B::add(m, ID_WINDOWS, "&Windows...");
-    if titles.is_empty() {
-        return;
-    }
-    B::sep(m);
-    for (i, title) in titles.iter().take(WINDOW_DOCS_SHOWN).enumerate() {
-        let tick = if i == active { "  \u{2713}" } else { "" };
-        B::add(m, ID_WINDOW_DOC_BASE + i, &format!("&{} {}{tick}", i + 1, title.replace('&', "&&")));
-    }
+    B::cmd(m, ID_WINDOWS);
+    B::cmd(m, crate::commands::ID_SEARCH_TABS);
 }
 
 pub fn eol_menu() -> M {
@@ -311,8 +304,8 @@ pub fn build_menus() -> (Vec<(String, M)>, Menus) {
     let help = menu_help();
     let settings_menu = menu_settings();
     let tools = menu_tools();
-    let window = B::popup(); // Sort By, Windows..., then the open documents (see `fill_window_menu`)
-    fill_window_menu(window, &[], 0);
+    let window = B::popup();
+    fill_window_menu(window);
     let favourites = empty_favourites_menu();
     let bar = vec![
         ("&File".to_string(), file),
@@ -351,7 +344,6 @@ mod golden {
     }
 
     /// The whole menu bar as text. Menus now come from the command registry; this keeps them from changing by accident.
-    /// To accept an intended change, delete `tests/menus.golden` and run the tests once.
     #[test]
     fn the_menu_bar_matches_its_snapshot() {
         let (bar, _) = build_menus();
@@ -385,6 +377,14 @@ mod golden {
 
     fn keymap_of(pairs: &[(usize, &str)]) -> crate::keymap::KeyMap {
         crate::keymap::KeyMap::build(&pairs.iter().map(|(id, t)| (id.to_string(), (*t).to_string())).collect())
+    }
+
+    #[test]
+    fn window_menu_has_one_complete_tab_picker_instead_of_partial_document_entries() {
+        let (_, menus) = build_menus();
+        let entries = spec(menus.window);
+        assert_eq!(entries.entries().len(), 3);
+        assert_eq!(label_of(&entries, ID_WINDOWS).as_deref(), Some("&Open Tabs..."));
     }
 
     #[test]

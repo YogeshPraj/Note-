@@ -1,0 +1,6 @@
+[[incumbent]]
+id = "notepad-plus-plus"
+name = "Notepad++"
+aliases = ["Notepad Plus Plus", "npp"]
+commands = ["notepad++"]
+apps = ["Notepad++"]

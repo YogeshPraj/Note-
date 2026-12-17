@@ -64,6 +64,14 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 
 /// The newest published native release that is newer than `current` and has all its assets, from this repository.
 pub fn pick_release(json: &str, current: &str) -> Result<Option<Release>, Error> {
+    pick_release_asset(json, current, ASSET)
+}
+
+/// Select a newer release carrying all three files for the exact application asset.
+///
+/// # Errors
+/// Returns the shared update error for invalid JSON or a GitHub error response.
+pub fn pick_release_asset(json: &str, current: &str, asset_name: &str) -> Result<Option<Release>, Error> {
     let v: Value = serde_json::from_str(json).map_err(|_| Error::UpdateAnswerUnreadable)?;
     let list = v.as_array().ok_or_else(|| Error::Github(v.get("message").and_then(Value::as_str).unwrap_or("unexpected answer from GitHub").to_string()))?;
     let mut best: Option<((u32, u32, u32), Release)> = None;
@@ -80,7 +88,9 @@ pub fn pick_release(json: &str, current: &str) -> Result<Option<Release>, Error>
             let url = r["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name))?["browser_download_url"].as_str()?;
             url.starts_with(DOWNLOADS).then(|| url.to_string())
         };
-        let (Some(zip_url), Some(sha_url), Some(sig_url)) = (asset(ASSET), asset(&format!("{ASSET}.sha256")), asset(&format!("{ASSET}.sha256.sig"))) else {
+        let (Some(zip_url), Some(sha_url), Some(sig_url)) =
+            (asset(asset_name), asset(&format!("{asset_name}.sha256")), asset(&format!("{asset_name}.sha256.sig")))
+        else {
             continue;
         };
         if best.as_ref().is_none_or(|(b, _)| ver > *b) {
@@ -101,6 +111,14 @@ fn api_url() -> String {
 
 /// Ask GitHub for a newer release. Ok(None) = you are up to date.
 pub fn check(current: &str) -> Result<Option<Release>, Error> {
+    check_asset(current, ASSET)
+}
+
+/// Check for a newer release of an exact application asset, without downloading it.
+///
+/// # Errors
+/// Returns the shared network, response-read or release-validation error.
+pub fn check_asset(current: &str, asset_name: &str) -> Result<Option<Release>, Error> {
     let mut res = agent()
         .get(&api_url())
         .header("Accept", "application/vnd.github+json")
@@ -108,7 +126,7 @@ pub fn check(current: &str) -> Result<Option<Release>, Error> {
         .call()
         .map_err(|e| Error::GithubUnreachable(e.to_string()))?;
     let body = res.body_mut().read_to_string().map_err(|e| Error::GithubRead(e.to_string()))?;
-    pick_release(&body, current)
+    pick_release_asset(&body, current, asset_name)
 }
 
 pub fn updates_dir() -> PathBuf {

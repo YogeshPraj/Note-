@@ -58,6 +58,26 @@ fn update_files_from_anywhere_else_are_ignored() {
 }
 
 #[test]
+fn application_assets_are_never_mixed_across_release_channels() {
+    let gpui = "NotePP-GPUI-windows-x64.zip";
+    let gpui_files = [gpui.to_owned(), format!("{gpui}.sha256"), format!("{gpui}.sha256.sig")];
+    let gpui_refs = gpui_files.iter().map(String::as_str).collect::<Vec<_>>();
+    let shipping = [ASSET, "NotePP-windows-x64.zip.sha256", "NotePP-windows-x64.zip.sha256.sig"];
+    let list = serde_json::json!([
+        release("v9.9.9", false, false, &shipping),
+        release("v2.1.0", false, false, &gpui_refs),
+        release("v2.2.0", false, false, &gpui_refs[..2])
+    ])
+    .to_string();
+    assert_eq!(pick_release(&list, "2.0.0").unwrap().unwrap().version, "9.9.9");
+    let selected = pick_release_asset(&list, "2.0.0", gpui).unwrap().unwrap();
+    assert_eq!(selected.version, "2.1.0");
+    assert!(selected.zip_url.ends_with(gpui));
+    assert!(pick_release_asset(&list, "2.1.0", gpui).unwrap().is_none());
+    assert!(pick_release_asset(&serde_json::json!([release("v9.9.9", false, false, &shipping)]).to_string(), "0.0.0", gpui).unwrap().is_none());
+}
+
+#[test]
 fn only_the_key_s_signature_of_this_version_and_digest_is_accepted() {
     use ring::rand::SystemRandom;
     use ring::signature::{Ed25519KeyPair, KeyPair};

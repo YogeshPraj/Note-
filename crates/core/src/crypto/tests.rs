@@ -19,6 +19,7 @@ fn password_strength_ratings() {
     assert_eq!(strength("password").0, 1);
     assert!(strength("Tr0ub4dor&3").0 >= 2);
     assert_eq!(strength("correct-Horse-battery-9-staple").0, 4);
+    assert_eq!(display_fingerprint("é🦀é"), "é🦀é");
 }
 
 #[test]
@@ -57,6 +58,11 @@ fn whole_flow_in_one_go() {
     ct[3] ^= 1;
     bad.ct = B64.encode(ct);
     assert!(decrypt_envelope(&bad, &dek).is_err());
+    for iv in ["", "AA==", "AAAAAAAAAAAAAAAAAAAAAAAA"] {
+        let mut malformed = env.clone();
+        malformed.iv = iv.into();
+        assert_eq!(decrypt_envelope(&malformed, &dek), Err(Error::Decryption));
+    }
 
     // a new password keeps old files readable; the old one stops working
     set_password(&mut p, &dek, "new pass 2").unwrap();

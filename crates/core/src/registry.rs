@@ -37,6 +37,7 @@ use crate::commands::{
     ID_WRAP, ID_XML_MIN, ID_XML_PRETTY, ID_ZOOMIN, ID_ZOOMOUT, ID_ZOOMRESET,
 };
 use crate::commands::{ID_BRAIN_CAPTURE, ID_BRAIN_EXPORT, ID_BRAIN_FOLDER, ID_BRAIN_PANEL, ID_BRAIN_SEARCH, ID_BRAIN_SELECTION, ID_BRAIN_TODAY};
+use crate::commands::{ID_CLIP_HISTORY_CLEAR, ID_SEARCH_TABS};
 use crate::commands::{ID_PREVIEW_COPY, ID_PREVIEW_COPY_IMAGE, ID_PREVIEW_DOCX, ID_PREVIEW_PDF, ID_PREVIEW_PNG};
 use crate::sci::{self, Send};
 use crate::workspace::Workspace;
@@ -57,6 +58,8 @@ pub struct CommandState {
     /// The active tab can become a floating window.
     pub can_float: bool,
     pub markdown: bool,
+    /// The shell has a cancellable file read or conversion in progress.
+    pub file_work: bool,
 }
 
 impl CommandState {
@@ -72,6 +75,7 @@ impl CommandState {
             docked: ws.dock_side().is_some() || ws.current_float().is_some(),
             can_float: ws.can_float(ws.active),
             markdown: !ws.is_page() && ws.preview_kind() == Some(crate::preview::Kind::Markdown),
+            file_work: false,
         }
     }
 }
@@ -107,6 +111,8 @@ pub fn needs_text(id: usize) -> bool {
             | ID_B64_ENC..=ID_XML_MIN
             | ID_ENCODE_BASE..=ID_CONVERT_LAST
             | ID_LANG_BASE..=ID_LANG_LAST
+            | ID_TAB_CMP_FILE
+            | ID_TAB_CMP_CLIP
     );
     // Tools > hashes: Generate (a dialog) and from files are fine; "from selection" reads the editor.
     let hash_of_selection = (ID_HASH_BASE..ID_B64_ENC).contains(&id) && (id - ID_HASH_BASE) % 10 == 2;
@@ -122,6 +128,9 @@ pub type Enabled = fn(CommandState) -> bool;
 
 fn always(_: CommandState) -> bool {
     true
+}
+fn file_work(s: CommandState) -> bool {
+    s.file_work
 }
 fn has_selection(s: CommandState) -> bool {
     s.has_selection

@@ -267,6 +267,8 @@ function App() {
   // `content` (the parent's wb-state handler writes to whichever tab is
   // currently active).
   const loadGen = useRef(0);
+  const documentId = useRef(null);
+  const pendingState = useRef(null);
   // While loadSuppress is non-zero, onChange events are ignored entirely.
   // updateScene() synchronously fires onChange after applying a scene, and
   // we don't want that load-triggered echo to mark the new tab dirty.
@@ -277,13 +279,15 @@ function App() {
     const payload = buildEnvelope(elements, appState, files);
     if (payload === lastSerialized.current) return;
     lastSerialized.current = payload;
-    window.parent?.postMessage({ type: 'wb-state', content: payload }, '*');
+    window.parent?.postMessage({ type: 'wb-state', tab: documentId.current, content: payload }, '*');
+    pendingState.current = null;
   }, []);
 
   const scheduleSendState = useCallback((elements, appState, files) => {
     if (loadSuppress.current > 0) return;         // load-triggered onChange — ignore
     clearTimeout(stateTimer.current);
     const gen = loadGen.current;
+    pendingState.current = () => sendState(elements, appState, files, gen);
     stateTimer.current = setTimeout(() => sendState(elements, appState, files, gen), 350);
   }, [sendState]);
 
@@ -293,9 +297,19 @@ function App() {
       const m = e.data;
       if (!m || !m.type) return;
 
+      if (m.type === 'wb-commit') {
+        if (!api) return;
+        clearTimeout(stateTimer.current);
+        sendState(api.getSceneElements(), api.getAppState(), api.getFiles(), loadGen.current);
+        window.parent?.postMessage({ type: 'wb-committed', token: m.token }, '*');
+        return;
+      }
+
       if (m.type === 'wb-load') {
         const scene = parseIncoming(m.content);
         if (scene && api) {
+          if (pendingState.current) pendingState.current();
+          documentId.current = m.tab || null;
           // 1. Bump the load generation — any debounced wb-state queued for
           //    the previous scene will be dropped when its timer fires
           //    (sendState compares the captured gen to the current one).

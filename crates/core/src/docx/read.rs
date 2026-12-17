@@ -22,9 +22,9 @@ pub fn to_markdown(bytes: &[u8]) -> Result<String, Error> {
         (crate::num::to_u64(buf.len()) <= MAX_PART).then(|| String::from_utf8_lossy(&buf).into_owned())
     };
     let document = part("word/document.xml").ok_or_else(|| Error::BadArchive("this is not a Word (.docx) file: it has no document".into()))?;
-    let styles = part("word/styles.xml").map(|x| style_names(&x)).unwrap_or_default();
-    let numbering = part("word/numbering.xml").map(|x| Numbering::read(&x)).unwrap_or_default();
-    let links = part("word/_rels/document.xml.rels").map(|x| link_targets(&x)).unwrap_or_default();
+    let styles = part("word/styles.xml").map_or_default(|x| style_names(&x));
+    let numbering = part("word/numbering.xml").map_or_default(|x| Numbering::read(&x));
+    let links = part("word/_rels/document.xml.rels").map_or_default(|x| link_targets(&x));
     Ok(Reader { styles, numbering, links, ..Reader::default() }.run(&tokens(&document)))
 }
 

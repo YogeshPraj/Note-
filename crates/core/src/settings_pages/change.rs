@@ -41,6 +41,7 @@ pub enum Action {
     BrainEncrypt(bool),
     /// Copy the words that tell an agent how to use the Brain.
     CopyBrainPrompt,
+    ClearClipboardHistory,
 }
 
 impl Action {
@@ -78,6 +79,7 @@ fn action_for(key: &str) -> Option<Action> {
         "enc_import" => Action::Encryption(EncryptionAction::Import),
         "mcp_copy" => Action::CopyAgentSetup,
         "brain_prompt" => Action::CopyBrainPrompt,
+        "clipboard_history_clear" => Action::ClearClipboardHistory,
         "mcp_token" => Action::NewAgentToken,
         "mcp_forget" => Action::ForgetAgents,
         "mcp_log" => Action::ShowAgentLog,
@@ -94,6 +96,7 @@ fn set(s: &mut Settings, key: &str, v: &Value) -> bool {
         ("remote_images", Value::Bool(b)) => s.preview_remote_images = *b,
         ("auto_update", Value::Bool(b)) => s.auto_update = *b,
         ("start_with_os", Value::Bool(b)) => s.start_with_os = *b,
+        ("clipboard_history_enabled", Value::Bool(b)) => s.clipboard_history_enabled = *b,
         ("font_size", Value::Int(n)) => s.font_size = to_i32(*n),
         ("tab", Value::Int(n)) => s.tab_width = to_i32(*n),
         ("spaces", Value::Bool(b)) => s.use_spaces = *b,
@@ -161,6 +164,28 @@ mod tests {
         let mut s = Settings::default();
         change(&mut s, "font_size", &Value::Int(500));
         assert_eq!(s.font_size, 72);
+    }
+
+    #[test]
+    fn clipboard_history_requires_explicit_opt_in_in_new_and_existing_settings() {
+        assert!(!Settings::default().clipboard_history_enabled);
+        for json in ["{}", r#"{"tab_width":2}"#, r#"{"clipboard_history_enabled":false}"#] {
+            assert!(!serde_json::from_str::<Settings>(json).unwrap().clipboard_history_enabled);
+        }
+        let opted_in: Settings = serde_json::from_str(r#"{"clipboard_history_enabled":true}"#).unwrap();
+        assert!(opted_in.clipboard_history_enabled);
+        let restored: Settings = serde_json::from_str(&serde_json::to_string(&opted_in).unwrap()).unwrap();
+        assert!(restored.clipboard_history_enabled);
+    }
+
+    #[test]
+    fn clipboard_history_can_be_enabled_disabled_and_cleared_from_settings() {
+        let mut s = Settings::default();
+        for enabled in [true, false] {
+            assert_eq!(change(&mut s, "clipboard_history_enabled", &Value::Bool(enabled)), Change::Setting { rebuild: false });
+            assert_eq!(s.clipboard_history_enabled, enabled);
+        }
+        assert_eq!(change(&mut s, "clipboard_history_clear", &Value::Pressed), Change::Action(Action::ClearClipboardHistory));
     }
 
     #[test]

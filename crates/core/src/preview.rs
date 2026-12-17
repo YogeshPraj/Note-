@@ -8,7 +8,9 @@
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 use std::path::Path;
 
+pub mod export;
 pub mod jwt;
+pub mod printing;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {

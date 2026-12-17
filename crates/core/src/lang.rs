@@ -97,7 +97,7 @@ pub fn display_name(lexer: &str) -> String {
         "powershell" => "PowerShell".into(),
         other => {
             let mut c = other.chars();
-            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            c.next().map_or_default(|f| f.to_uppercase().collect::<String>() + c.as_str())
         }
     }
 }
@@ -270,7 +270,7 @@ pub fn lexer_of_label(label: &str) -> &'static str {
 
 /// The menu label a file gets for its lexer and extension.
 pub fn label_for(lexer: &str, path: Option<&std::path::Path>) -> &'static str {
-    let ext = path.and_then(|p| p.extension()).and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    let ext = path.and_then(|p| p.extension()).and_then(|e| e.to_str()).map_or_default(str::to_ascii_lowercase);
     if let Some((_, l)) = EXTENSION_LABELS.iter().find(|(e, _)| *e == ext)
         && lexer_of_label(l) == lexer
     {

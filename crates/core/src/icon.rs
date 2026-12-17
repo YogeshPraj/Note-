@@ -118,7 +118,7 @@ mod tests {
         let ico = include_bytes!("../../../assets/app.ico");
         let picture = ico_picture(ico, 32);
         assert_eq!(picture.as_ref().map(|p| (p.0, p.1)), Some((32, 32)));
-        let pixels = picture.map(|p| p.2).unwrap_or_default();
+        let pixels = picture.map_or_default(|p| p.2);
         assert_eq!(pixels.len(), 32 * 32 * 4);
         assert!(pixels.chunks(4).any(|p| p[3] > 0), "not all transparent");
     }

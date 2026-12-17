@@ -67,13 +67,18 @@ pub fn lines<S: Send>(s: &S) -> Vec<usize> {
     let mut out = Vec::new();
     let mut line = 0usize;
     loop {
-        let n = s.send(sci::SCI_MARKERNEXT, line, crate::num::to_isize(MASK));
-        if n < 0 {
+        let Some(n) = next_line(s, line) else {
             return out;
-        }
-        out.push(crate::num::to_usize(n));
-        line = crate::num::to_usize(n) + 1;
+        };
+        out.push(n);
+        line = n + 1;
     }
+}
+
+/// The first bookmarked line at or after `from`, for incremental native collection.
+pub fn next_line<S: Send>(s: &S, from: usize) -> Option<usize> {
+    let line = s.send(sci::SCI_MARKERNEXT, from, crate::num::to_isize(MASK));
+    (line >= 0).then(|| crate::num::to_usize(line))
 }
 
 /// Flip every line: bookmarked ones lose it, the others gain it.
@@ -118,7 +123,7 @@ fn delete_line<S: Send>(s: &S, l: usize) {
 /// Returns how many lines went.
 pub fn delete_lines<S: Send>(s: &S, marked: bool) -> usize {
     let total = crate::num::to_usize(sci::line_count(s).max(0));
-    let doomed: Vec<usize> = (0..total).filter(|l| is_set(s, *l) == marked).collect();
+    let doomed: Vec<usize> = if marked { lines(s) } else { (0..total).filter(|l| !is_set(s, *l)).collect() };
     s.send(sci::SCI_BEGINUNDOACTION, 0, 0);
     for l in doomed.iter().rev() {
         delete_line(s, *l);

@@ -113,7 +113,7 @@
   2273	&Block Comment	Ctrl+Shift+Q	true	None
   2274	Block Uncomment	Ctrl+Shift+R	true	None
 > Auto-Completion
-  2280	Function Completion	Ctrl+Space	true	None
+  2280	Function Completion	true	None
   2281	Word Completion	Ctrl+Enter	true	None
   2282	Function Parameters Hint	Ctrl+Shift+Space	true	None
   2283	Path Completion	Ctrl+Alt+Space	true	None
@@ -582,7 +582,8 @@
   3617	Content Length Descending	true	None
   3618	Modified Time Ascending	true	None
   3619	Modified Time Descending	true	None
-3600	&Windows...	true	None
+3600	&Open Tabs...	true	None
+5203	&Search Tabs...	Ctrl+Space	true	None
 # &?
 9002	&Report an Issue...	true	None
 9001	&About Note++	true	None

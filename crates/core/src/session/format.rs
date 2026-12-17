@@ -87,7 +87,7 @@ pub(super) const LANG_IDS: [(&str, &str); 25] = [
 
 /// The language id stored with a tab, guessed from its file name.
 pub(super) fn language_of(name: &str) -> &'static str {
-    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let ext = name.rsplit_once('.').map_or_default(|(_, e)| e.to_ascii_lowercase());
     match ext.as_str() {
         "json" => "json",
         "js" | "mjs" | "cjs" => "javascript",
@@ -159,7 +159,7 @@ pub(super) fn extras_from_settings() -> Extras {
         wrap: flag("wordWrap", false),
         dark: flag("darkMode", false),
         minimap: flag("minimap", true),
-        recent: root["recentFiles"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default(),
+        recent: root["recentFiles"].as_array().map_or_default(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()),
         favourites: Vec::new(),
         workspace: None,
         tree_hidden: false,
@@ -204,6 +204,7 @@ pub(super) fn tab_to_json(i: usize, t: &SessionTab, active: bool) -> serde_json:
     }
     if image {
         o["type"] = "image".into();
+        o["imageScene"] = t.image_scene.clone().into();
     }
     if let Some(l) = &t.lang {
         o["nativeLanguage"] = l.clone().into();
@@ -244,6 +245,7 @@ pub(super) fn tab_from_json(v: &serde_json::Value) -> Option<SessionTab> {
         title,
         path,
         text,
+        image_scene: image.then(|| v["imageScene"].as_str().map(String::from)).flatten(),
         caret: crate::num::to_usize(v["caret"].as_u64().unwrap_or(0)),
         top: crate::num::to_usize(v["top"].as_u64().unwrap_or(0)),
         enc: enc_key(v["encoding"].as_str().unwrap_or("UTF-8")),

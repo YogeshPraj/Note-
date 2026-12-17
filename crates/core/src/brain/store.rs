@@ -156,7 +156,7 @@ impl Store {
     /// (`topics`): those are read and searched but nothing new goes into them.
     pub fn list(&self) -> Vec<Listed> {
         let md = |p: &Path| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("md"));
-        let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let stem = |p: &Path| p.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
         let files = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
         let listed = |p: PathBuf| Listed { name: stem(&p), path: p };
         let main = note_path(&self.root);

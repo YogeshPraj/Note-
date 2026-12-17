@@ -126,6 +126,10 @@ pub struct Tab {
     pub doc: isize,
     /// Scene JSON for whiteboards, base64 picture bytes for picture tabs; unused for text tabs.
     pub content: String,
+    /// Editable image scene, separate from the flattened PNG used for file exports.
+    pub image_scene: Option<String>,
+    /// A disk reload must replace the scene in every live host for this page.
+    pub page_reloaded: bool,
     pub dirty: bool,
     /// Set when something other than the text changed (e.g. encoding) so the tab shows as modified.
     pub forced_dirty: bool,
@@ -302,7 +306,7 @@ pub(super) fn preview_lines(text: &str, lines: usize, width: usize) -> String {
 }
 
 pub(super) fn file_title(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    path.file_name().map_or_default(|n| n.to_string_lossy().into_owned())
 }
 
 /// 1234567 -> "1,234,567" (as the status bar shows numbers).

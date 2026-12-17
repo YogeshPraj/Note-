@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+pub mod protocol;
+
 /// A blank v2 scene, written for every new whiteboard.
 pub fn empty_scene() -> String {
     r#"{"__wb__":true,"version":2,"source":"excalidraw","elements":[],"appState":{},"files":{}}"#.to_string()

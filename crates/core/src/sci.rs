@@ -209,7 +209,25 @@ pub fn get_text<S: Send>(sci: &S) -> String {
     let mut buf = vec![0u8; len + 1];
     sci.send(SCI_GETTEXT, len + 1, buf.as_mut_ptr() as isize);
     buf.truncate(len);
-    String::from_utf8_lossy(&buf).into_owned()
+    String::from_utf8(buf).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+}
+
+/// Read a bounded byte range; callers joining chunks must decode UTF-8 only after joining.
+pub fn text_chunk<S: Send>(sci: &S, start: usize, limit: usize) -> (Vec<u8>, usize) {
+    #[repr(C)]
+    struct Range {
+        start: isize,
+        end: isize,
+        text: *mut u8,
+    }
+    let total = crate::num::to_usize(length(sci).max(0));
+    let start = start.min(total);
+    let end = start.saturating_add(limit).min(total);
+    let mut bytes = vec![0; end - start + 1];
+    let mut range = Range { start: crate::num::to_isize(start), end: crate::num::to_isize(end), text: bytes.as_mut_ptr() };
+    sci.send(2039, 0, (&raw mut range) as isize);
+    bytes.truncate(end - start);
+    (bytes, total)
 }
 
 pub fn line_count<S: Send>(sci: &S) -> isize {

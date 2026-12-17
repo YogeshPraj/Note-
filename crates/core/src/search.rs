@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 mod in_files;
 pub use in_files::*;
+mod collection;
+pub use collection::{annotate_hits, visit_matches};
 
 pub const INDIC_FIND: usize = 8;
 pub const INDIC_SMART: usize = 9;
@@ -83,20 +85,7 @@ pub fn compile(o: &Opts) -> Result<Regex, Error> {
 
 /// Turn matches into line-annotated hits.
 pub fn hits_in_text(text: &str, re: &Regex, path: Option<&Path>) -> Vec<Hit> {
-    let mut out = Vec::new();
-    // A classic Mac document breaks its lines with a lone CR and has no LF at all.
-    let brk = if !text.contains('\n') && text.contains('\r') { '\r' } else { '\n' };
-    let (mut line, mut line_start, mut scanned) = (1usize, 0usize, 0usize);
-    for (a, b) in all_matches(text, re) {
-        line += text[scanned..a].matches(brk).count();
-        if let Some(nl) = text[scanned..a].rfind(brk) {
-            line_start = scanned + nl + 1;
-        }
-        scanned = a;
-        let line_end = text[a..].find(['\r', '\n']).map_or(text.len(), |i| a + i);
-        out.push(Hit { path: path.map(Path::to_path_buf), line, start: a, end: b, text: text[line_start..line_end].trim().chars().take(240).collect() });
-    }
-    out
+    collection::annotated(text, all_matches(text, re), path)
 }
 
 /// Every match in the current document, for the "Find All" results list.
@@ -130,18 +119,12 @@ pub fn try_all_matches(text: &str, re: &Regex) -> Result<Vec<Span>, Error> {
 
 fn scan(text: &str, re: &Regex) -> (Vec<Span>, Option<Error>) {
     let mut out = Vec::new();
-    let mut pos = 0;
-    while pos <= text.len() {
-        match re.find_from_pos(text, pos) {
-            Ok(Some(m)) => {
-                out.push((m.start(), m.end()));
-                pos = if m.end() > m.start() { m.end() } else { next_boundary(text, m.end()) };
-            }
-            Ok(None) => break,
-            Err(e) => return (out, Some(Error::Pattern(e.to_string()))),
-        }
-    }
-    (out, None)
+    let error = visit_matches(text, re, |span| {
+        out.push(span);
+        true
+    })
+    .err();
+    (out, error)
 }
 
 fn next_boundary(text: &str, pos: usize) -> usize {

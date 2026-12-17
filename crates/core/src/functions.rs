@@ -46,13 +46,19 @@ fn patterns(lexer: &str) -> Vec<(&'static str, &'static str)> {
 
 /// Definitions found in `text`, in file order.
 pub fn extract(text: &str, lexer: &str) -> Vec<Entry> {
+    extract_while(text, lexer, || true)
+}
+
+/// Extract definitions while `keep_reading` permits another source line.
+/// A stopped scan returns only definitions preceding that line.
+pub fn extract_while(text: &str, lexer: &str, mut keep_reading: impl FnMut() -> bool) -> Vec<Entry> {
     let compiled: Vec<(Regex, &str)> = patterns(lexer).into_iter().filter_map(|(p, l)| Regex::new(p).ok().map(|r| (r, l))).collect();
     if compiled.is_empty() {
         return Vec::new();
     }
     let mut out = Vec::new();
     let mut in_fence = false;
-    for (i, raw) in text.lines().enumerate() {
+    for (i, raw) in text.lines().enumerate().take_while(|_| keep_reading()) {
         let line = raw.trim_end_matches('\r');
         if lexer == "markdown" {
             if line.trim_start().starts_with("```") {
@@ -106,5 +112,16 @@ mod tests {
     #[test]
     fn unknown_language_has_no_functions() {
         assert!(names("fn x() {}", "null").is_empty());
+    }
+
+    #[test]
+    fn a_cancelled_outline_stops_before_processing_the_next_line() {
+        let mut lines = 0;
+        let entries = extract_while("fn first() {}\r\n// text\r\nfn last() {}\r\n", "rust", || {
+            lines += 1;
+            lines <= 2
+        });
+        assert_eq!(entries, [Entry { line: 0, name: "fn first".into() }]);
+        assert!(extract_while("fn first() {}", "rust", || false).is_empty());
     }
 }

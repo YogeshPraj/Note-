@@ -62,6 +62,11 @@ pub fn insert_at_column(lines: &[&str], col: usize, insert: &[String]) -> Vec<St
         .collect()
 }
 
+/// Transform a selected line block for the Column Editor, preserving its configured line endings.
+pub fn column_block(text: &str, column: usize, insert: &[String], eol: &str) -> String {
+    insert_at_column(&super::lines_of(text), column, insert).join(eol)
+}
+
 // ── date and time ────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq)]

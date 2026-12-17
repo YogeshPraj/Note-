@@ -35,12 +35,6 @@ test('preview exports and JSON rendering survive lazy loading and document switc
       try {
         const cv = document.createElement('canvas'); cv.width = 40; cv.height = 30;
         cv.getContext('2d').fillStyle = '#ff0000'; cv.getContext('2d').fillRect(0, 0, 40, 30);
-        window.noteppExport.configure([
-          {id:3390,label:'PDF...',tooltip:'PDF'}, {id:3391,label:'DOCX...',tooltip:'DOCX'},
-          {id:3392,label:'PNG...',tooltip:'PNG'}, {id:3393,label:'Clipboard',tooltip:'Clipboard'},
-          {id:3394,label:'As Image',tooltip:'Image'}
-        ]);
-        window.noteppExport.setEnabled(true);
         const content = '<h1>Selectable heading</h1><p><strong>Editable text</strong></p>' +
           '<img src="' + cv.toDataURL() + '" alt="red sample">' +
           '<pre class="mermaid">graph LR\\n A[Client]-->|Token|B[API]</pre>' +
@@ -89,7 +83,7 @@ test('preview exports and JSON rendering survive lazy loading and document switc
         for (let i=0;i<pixels.length;i+=4) if(pixels[i]<100 && pixels[i+1]<100 && pixels[i+2]<100) darkPixels++;
         output.textContent = JSON.stringify({results:results.slice(), pngWidth, pngHeight, darkPixels,
           scrollTop:document.getElementById('md').scrollTop,
-          visible:!document.getElementById('preview-exports').classList.contains('hidden')});
+          previewMenus:document.querySelectorAll('#hdr details, #preview-exports').length});
         const tall = '<table><thead><tr><th>Task</th><th>Comment</th></tr></thead><tbody><tr><td>TALL_START</td><td>' +
           Array.from({length:300}, (_,i) => 'SEGMENT' + i + ' explanation text ').join('') +
           ' TALL_END</td></tr></tbody></table>';
@@ -170,7 +164,7 @@ test('preview exports and JSON rendering survive lazy loading and document switc
       assert(layout.text.includes('SEGMENT299') && layout.text.includes('FULL DOCUMENT END'));
       printed = Buffer.from((await request('Page.printToPDF', {preferCSSPageSize:true, printBackground:true})).data, 'base64');
       assert(printed.subarray(0, 5).toString() === '%PDF-');
-      await evaluate('window.noteppExport.cancelPdf(100)');
+      await evaluate('document.getElementById("export-cancel").click()');
       assert.equal(await evaluate('window.noteppExport.finishPdf(100)'), true, 'cancellation must prevent the native save');
       assert(await evaluate("document.getElementById('print-export') === null"));
       await request('Emulation.setEmulatedMedia', {media:'screen'});
@@ -234,7 +228,7 @@ test('preview exports and JSON rendering survive lazy loading and document switc
     assert(data.pngHeight > 1800, 'PNG must include content below the viewport');
     assert(data.darkPixels > 50, 'diagram labels must be painted, not just shapes');
     assert(data.scrollTop > 0, 'capture must not reset preview scroll');
-    assert(data.visible);
+    assert.equal(data.previewMenus, 0, 'export/copy menus belong only in the Markdown toolbar');
     const pdf = data.results[0];
     assert.equal(pdf.printReady, true);
     assert.equal(pdf.html, undefined, 'PDF must use the existing WebView, not a second HTML renderer');

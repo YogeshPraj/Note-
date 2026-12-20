@@ -35,9 +35,8 @@ extracted from native/crates/app/src/editor.rs and editor/{cursor,edit,edit_stac
 Configuration, language services, tokenization and the upstream workbench have
 been removed. Byte-range validation, mixed-EOL retention and a standalone
 read-only/savepoint contract replace workbench-specific state.
-view.rs adapts expand_tabs/push_drawn_char from editor.rs with source-byte maps.
-The GPUI viewport, OS input bridge and file workflows are Note++ adaptations
-for the existing GPUI backend; they do not copy the upstream application.
+The editing surface is GPUI Component's code editor; the bridge to it and the file
+workflows are Note++ code and do not copy the upstream application.
 
 These notices and LICENSE.txt must accompany any distribution containing this
 experimental extracted component. No upstream branding, assets, extension host

@@ -88,7 +88,8 @@ pub(crate) fn start(request: CaptureRequest) -> Result<CaptureJob, NativeError> 
     }
     let busy = Busy;
     let area = request.owner.display_bounds()?;
-    let was_visible = request.owner.is_visible();
+    // On macOS the window can only be hidden from the main thread, and this runs on a worker: there it stays in the picture.
+    let was_visible = request.owner.is_visible() && !cfg!(target_os = "macos");
     let activation = if request.owner.is_foreground() { Activation::User } else { Activation::Background };
     let (tx, result) = mpsc::channel();
     std::thread::Builder::new().name("capture".into()).spawn(move || {

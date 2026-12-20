@@ -170,3 +170,15 @@ Version 2.1.1 (the wx shell) stays the Windows app. The WinUI shell was dropped 
 The window's close button hides the window and leaves Note++'s icon in the tray (wx shell, wx/crates/app/src/tray.rs). A double-click on the icon, its menu's Open Note++, or a second launch brings the window back. File > Exit, the tray menu's Exit, an installing update, and the system forcing the window closed (logging off) still end the program. The session is saved before the window goes to the tray, so ending Note++ from outside loses nothing. The icon is read from the executable's own assets/app.ico (core::icon).
 - Compare: differences inside a changed line come from `dissimilar` (diff-match-patch with its cleanup of coincidental matches), so phrases are marked, not single letters. Lines of a changed block are paired by likeness of their words (at least 35% alike), not by position; a pair with too little in common shows side by side without marks. The right-hand marks are green.
 - Preview: the export toolbar ID is `preview-exports`, not `exports`, so the browser's named DOM globals cannot divert JSONEditor's UMD export into the toolbar element.
+
+## The GPUI editor surface is GPUI Component's code editor
+
+The GPUI app's hand-drawn editor canvas is gone; `EditorState`/`Editor` from gpui-kit draws, types (IME included), selects, scrolls and folds. The Rust model stays the document every command works on and owns the one undo history (the surface's Undo/Redo keys run it). `rust_editor/bridge.rs` keeps them equal: surface edits reach the model through its change event, model changes reach the surface as one replacement.
+- A line break typed or pasted into a `\r\n` or `\r` document becomes the document's own break.
+- Edits beyond the 8 MiB / 64 KiB line limits are taken back on the surface with the usual error.
+- Overtype (Insert) is the model's: a typed character replaces the next one up to the line end.
+- Note++'s tokenizer highlights through the surface's highlighter seam (no syntect or tree-sitter); its fold ranges, plus Hide Lines ranges, are the surface's fold candidates.
+- Style Tokens, Mark/Find results, smart highlighting and bookmarks are surface decorations.
+- The surface's own context menu is off; right-click shows the application's editor menu.
+- Completion keeps Note++'s pick-list, anchored to the surface's caret.
+- Column Mode no longer turns a plain drag into a rectangle; Alt+drag (the surface's) and Begin/End Select do.

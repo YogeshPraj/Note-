@@ -21,7 +21,7 @@ fn newly_joined_crlf_boundaries_remain_canonical_and_undoable() {
 fn unicode_offsets_reject_partial_characters_and_original_crlf() {
     let model = Model::new("a😀é\r\n中\nz\r");
     assert_eq!(model.text(), "a😀é\r\n中\nz\r");
-    for (bytes, units, position) in [
+    for (bytes, _units, position) in [
         (0, 0, Position::new(0, 0)),
         (1, 1, Position::new(0, 1)),
         (5, 3, Position::new(0, 2)),
@@ -33,18 +33,10 @@ fn unicode_offsets_reject_partial_characters_and_original_crlf() {
     ] {
         assert_eq!(model.position_at(bytes).unwrap(), position);
         assert_eq!(model.offset_at(position).unwrap(), bytes);
-        assert_eq!(model.offset_from_utf16(units).unwrap(), bytes);
-        assert_eq!(model.offset_to_utf16(bytes).unwrap(), units);
     }
     for bytes in [2, 3, 4, 6, 8, 10, 11, 16, usize::MAX] {
         assert!(model.position_at(bytes).is_err());
     }
-    for units in [2, 5, 11, usize::MAX] {
-        assert!(model.offset_from_utf16(units).is_err());
-    }
-    assert!(model.position_from_utf16(0, 2).is_err());
-    assert_eq!(model.position_from_utf16(0, 3).unwrap(), Position::new(0, 2));
-    assert_eq!(model.utf16_column(Position::new(0, 2)).unwrap(), 3);
     assert!(model.offset_at(Position::new(0, 4)).is_err());
 }
 
@@ -114,11 +106,7 @@ fn scalar_navigation_deletion_read_only_and_invalid_ranges() {
     assert_eq!(model.text(), "a😀b\r\nxyz");
     model.undo().unwrap();
     model.set_selection(model.len(), model.len()).unwrap();
-    model.move_cursor(Movement::Up, false);
-    assert_eq!(model.position_at(model.cursor()).unwrap(), Position::new(1, 1));
-    model.move_cursor(Movement::Up, false);
-    assert_eq!(model.position_at(model.cursor()).unwrap(), Position::new(0, 2));
-    model.move_cursor(Movement::Home, true);
+    model.set_selection(5, 0).unwrap();
     assert!(model.selection_reversed());
     model.move_cursor(Movement::Right, false);
     assert_eq!(model.cursor(), 5);
@@ -128,7 +116,7 @@ fn scalar_navigation_deletion_read_only_and_invalid_ranges() {
     let revision = model.revision();
     assert_eq!(model.delete(true).unwrap_err().kind(), ErrorKind::PermissionDenied);
     assert_eq!(model.undo().unwrap_err().kind(), ErrorKind::PermissionDenied);
-    model.move_cursor(Movement::End, false);
+    model.move_cursor(Movement::Right, false);
     assert_eq!(model.revision(), revision);
     model.set_read_only(false);
     for (start, end) in [(4, 2), (2, 5), (5, 6), (0, 100)] {

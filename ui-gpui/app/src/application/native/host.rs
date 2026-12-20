@@ -37,10 +37,14 @@ pub(crate) struct Hosted {
     pub(super) search_engine: usize,
 }
 
-/// The window's Win32 handle through the checked `HasWindowHandle` path.
+/// The window's native handle through the checked `HasWindowHandle` path: the Win32 window, the macOS `NSView`, or the
+/// X11 window id.
 fn window_hwnd(window: &Window) -> Option<isize> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+        RawWindowHandle::AppKit(handle) => isize::try_from(handle.ns_view.as_ptr().addr()).ok(),
+        RawWindowHandle::Xlib(handle) => isize::try_from(handle.window).ok(),
+        RawWindowHandle::Xcb(handle) => isize::try_from(handle.window.get()).ok(),
         _ => None,
     }
 }
@@ -63,7 +67,7 @@ impl Application {
             autostart: None,
             search_engine: 0,
         };
-        // Only Windows has a native handle; elsewhere the tray and capture keys are simply absent and the inbox still works.
+        // A window without a native handle (an unknown backend) has no tray or capture keys; the inbox still works.
         if let Some(hwnd) = window_hwnd(window) {
             match NativeShell::start(hwnd, &keymap) {
                 Ok(shell) => hosted.shell = Some(shell),

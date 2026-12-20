@@ -177,7 +177,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux x64, os: ubuntu-22.04 }
+          - { name: Linux x64, os: ubuntu-24.04 }
           - { name: macOS Apple Silicon, os: macos-15 }
     env:
       # rust-toolchain.toml pins the Windows toolchain; use the host one here.
@@ -193,7 +193,8 @@ jobs:
           sudo apt-get install -y build-essential pkg-config libclang-dev cmake \
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
             libfontconfig1-dev libfreetype6-dev libvulkan-dev libwayland-dev libasound2-dev libssl-dev \
-            libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth dbus-x11
+            libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth dbus-x11 \
+            libpipewire-0.3-dev libspa-0.2-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-xfixes0-dev libgbm-dev libegl1-mesa-dev libdbus-1-dev
 
       - name: Install Rust
         run: |

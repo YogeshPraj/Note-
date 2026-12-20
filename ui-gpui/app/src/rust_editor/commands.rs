@@ -86,11 +86,10 @@ impl Editor {
         self.state.anchor = self.state.anchor.filter(|_| id == c::ID_BEGIN_END_SEL);
         self.state.column_pending = self.state.column_pending.filter(|_| id == c::ID_BEGIN_END_COL);
         Some(match id {
-            _ if fold::handles(id) => self.fold_command(id),
+            _ if fold::handles(id) => self.fold_command(id, cx),
             _ if styles::handles(id) => self.style_command(id, window),
             c::ID_WRAP => {
                 self.state.flow.wrap = !self.state.flow.wrap;
-                self.scroll.x = gpui_kit::Pixels::default();
                 Ok(())
             }
             c::ID_SYM_INDENT => {
@@ -184,7 +183,6 @@ impl Editor {
     /// Show or hide the line-number, fold and bookmark margin of this view (distraction-free mode).
     pub(crate) fn set_margins_visible(&mut self, visible: bool, cx: &mut gpui_kit::Context<Self>) {
         self.state.margins = visible;
-        self.layout = super::view::Layout::default();
         cx.notify();
     }
 

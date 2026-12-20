@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 impl Application {
     pub(in super::super) fn request_close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_editors(window, cx);
         if self.busy() || self.closing.is_some() {
             self.report("Finish or cancel the current operation before closing tabs.", cx);
             return;
@@ -43,6 +44,7 @@ impl Application {
     }
 
     pub(in super::super) fn request_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_editors(window, cx);
         self.begin_close(CloseKind::Exit, window, cx);
     }
 
@@ -51,6 +53,7 @@ impl Application {
     }
 
     pub(in super::super) fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_editors(window, cx);
         self.begin_close(CloseKind::SaveAll, window, cx);
     }
 

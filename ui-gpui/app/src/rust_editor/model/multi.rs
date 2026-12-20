@@ -2,7 +2,7 @@
 //! Only typing, deletion and motion keep secondary selections; every other edit collapses to the primary one.
 
 use super::blocks::Edits;
-use super::{Model, Movement, Position, Selection};
+use super::{Model, Position, Selection};
 use std::io;
 
 impl Model {
@@ -10,48 +10,33 @@ impl Model {
         !self.extra.is_empty()
     }
 
-    pub fn clear_extras(&mut self) {
-        self.extra.clear();
-    }
-
-    /// Primary selection first, then secondary ones in document order, as byte ranges.
-    #[cfg(test)]
-    pub fn all_selections(&self) -> Vec<std::ops::Range<usize>> {
-        let mut all = vec![self.selection()];
-        all.extend(self.extra.iter().map(|selection| self.byte_offset(selection.start())..self.byte_offset(selection.end())));
-        all[1..].sort_by_key(|range| range.start);
+    /// Every selection as a byte range and whether it is reversed: the primary one first, then the others in document
+    /// order. The editing surface reads them the same way.
+    pub fn selections(&self) -> Vec<(std::ops::Range<usize>, bool)> {
+        let mut all = vec![(self.selection(), self.selection_reversed())];
+        all.extend(
+            self.extra.iter().map(|selection| (self.byte_offset(selection.start())..self.byte_offset(selection.end()), selection.head < selection.anchor)),
+        );
+        all[1..].sort_by_key(|(range, _)| range.start);
         all
     }
 
-    /// Make an empty selection at `offset` the primary one; the previous primary stays active.
+    /// Take the surface's selections, in the shape [`Model::selections`] gives.
     ///
     /// # Errors
-    /// Returns `InvalidInput` for invalid offsets.
-    pub fn add_caret(&mut self, offset: usize) -> io::Result<()> {
-        let position = self.position_at(offset)?;
-        self.extra.push(self.selection);
-        self.selection = Selection::caret(position);
-        self.preferred_column = None;
-        self.merge_extras();
+    /// Returns `InvalidInput` for offsets that are not character boundaries of the text.
+    pub fn set_selections(&mut self, all: &[(std::ops::Range<usize>, bool)]) -> io::Result<()> {
+        let directed = |(range, reversed): &(std::ops::Range<usize>, bool)| -> io::Result<Selection> {
+            let (start, end) = (self.position_at(range.start)?, self.position_at(range.end)?);
+            Ok(if *reversed { Selection { anchor: end, head: start } } else { Selection { anchor: start, head: end } })
+        };
+        let Some((first, rest)) = all.split_first() else { return Ok(()) };
+        let primary = directed(first)?;
+        let extra = rest.iter().map(directed).collect::<io::Result<Vec<_>>>()?;
+        (self.selection, self.extra, self.preferred_column) = (primary, extra, None);
         Ok(())
     }
 
-    /// Add a caret one line above or below the primary caret at the same column.
-    pub fn add_caret_vertical(&mut self, up: bool) -> bool {
-        let head = self.selection.head;
-        let line = if up { head.line.checked_sub(1) } else { Some(head.line + 1).filter(|line| *line < self.lines.len()) };
-        let Some(line) = line else { return false };
-        let column = self.preferred_column.unwrap_or(head.column).min(self.lines[line].chars().count());
-        self.extra.push(self.selection);
-        self.selection = Selection::caret(Position::new(line, column));
-        self.merge_extras();
-        true
-    }
-
-    /// Rectangular selection from `anchor` to `head`: one selection per line, clipped to short lines.
-    ///
-    /// # Errors
-    /// Returns `InvalidInput` for positions that do not exist.
     pub fn select_column(&mut self, anchor: Position, head: Position) -> io::Result<()> {
         self.validate_position(anchor)?;
         self.validate_position(head)?;
@@ -69,24 +54,6 @@ impl Model {
         self.extra = all.into_iter().map(|(_, selection)| selection).collect();
         self.preferred_column = None;
         Ok(())
-    }
-
-    /// Move every selection; vertical motion does not keep a sticky column for secondary carets.
-    pub fn move_all(&mut self, movement: Movement, extend: bool) {
-        let mut extras = std::mem::take(&mut self.extra);
-        let sticky = self.preferred_column;
-        for selection in &mut extras {
-            let primary = self.selection;
-            self.selection = *selection;
-            self.preferred_column = None;
-            self.move_cursor(movement, extend);
-            *selection = self.selection;
-            self.selection = primary;
-        }
-        self.preferred_column = sticky;
-        self.move_cursor(movement, extend);
-        self.extra = extras;
-        self.merge_extras();
     }
 
     /// Replacements for typing `text` (or deleting, with `None`) at every selection.

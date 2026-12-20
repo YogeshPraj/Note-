@@ -53,7 +53,8 @@ fn actual_native_input_undo_and_new_document_use_the_application(cx: &mut TestAp
     });
     cx.run_until_parked();
     ui(cx, window, |window, cx| {
-        assert_eq!(app.read(cx).document().unwrap().editor.read(cx).model.text(), "native editin");
+        // The input arrived as one burst of typing, and one Undo takes it back, as editors group typing.
+        assert_eq!(app.read(cx).document().unwrap().editor.read(cx).model.text(), "");
         window.press("ctrl-n", cx);
     });
     cx.run_until_parked();

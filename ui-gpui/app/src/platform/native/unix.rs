@@ -108,6 +108,25 @@ pub(crate) fn recycle(path: &Path) -> Result<(), NativeError> {
     if output.status.success() { Ok(()) } else { Err(NativeError::Io(std::io::Error::other(String::from_utf8_lossy(&output.stderr).trim().to_owned()))) }
 }
 
+/// Ask Retry or Cancel in the system's own dialog: `osascript` on macOS, `zenity` on Linux. True for Retry.
+///
+/// # Errors
+/// The dialog program is missing or could not run.
+pub(crate) fn ask_retry(title: &str, text: &str) -> Result<bool, NativeError> {
+    let status = if MAC {
+        // The texts travel in the environment, so no quoting of them inside the script is needed.
+        Command::new("osascript")
+            .args(["-e", "display dialog (system attribute \"NOTEPP_TEXT\") with title (system attribute \"NOTEPP_TITLE\") buttons {\"Cancel\", \"Retry\"} default button \"Retry\""])
+            .env("NOTEPP_TEXT", text)
+            .env("NOTEPP_TITLE", title)
+            .status()?
+    } else {
+        Command::new("zenity").args(["--question", "--ok-label=Retry", "--cancel-label=Cancel", "--title"]).arg(title).arg("--text").arg(text).status()?
+    };
+    // Both answer Cancel (or a closed dialog) with a non-zero exit.
+    Ok(status.success())
+}
+
 /// The local date and time from the system's `date`, which knows the time zone. None when it cannot run.
 pub(crate) fn local_time() -> Option<notepp_core::edit::DateTime> {
     let output = Command::new("date").arg("+%Y %m %d %w %H %M %S").output().ok()?;

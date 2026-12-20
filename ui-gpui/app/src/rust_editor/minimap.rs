@@ -79,7 +79,8 @@ impl Editor {
         let (_, stride) = self.minimap_scale(bounds.size.height);
         let row = to_usize(crate::platform::pixel_integer(offset / ROW).max(0));
         let line = (row * stride).min(self.model.lines().len().saturating_sub(1));
-        self.first_line = line.saturating_sub(self.layout.rows.len() / 2);
+        let (_, shown) = self.visible_lines(cx);
+        self.scroll_to_line(line.saturating_sub(shown / 2), cx);
         cx.notify();
     }
 
@@ -109,8 +110,9 @@ impl Editor {
                 }
             }
         }
-        let first = (self.first_line / stride).min(rows);
-        let last = (self.first_line + self.layout.rows.len().max(1)).div_ceil(stride).clamp(first + 1, rows.max(first + 1));
+        let (top_line, shown) = self.visible_lines(cx);
+        let first = (top_line / stride).min(rows);
+        let last = (top_line + shown).div_ceil(stride).clamp(first + 1, rows.max(first + 1));
         let top = bounds.top() + px(ROW) * f32::from(to_u16(first));
         window.paint_quad(fill(
             Bounds::new(point(bounds.left(), top), size(bounds.size.width, px(ROW) * f32::from(to_u16(last - first)))),

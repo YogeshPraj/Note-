@@ -45,7 +45,6 @@ impl Editor {
     /// # Errors
     /// Fails for read-only documents, size and line limits, and text containing line breaks.
     pub(crate) fn column_insert(&mut self, fill: &ColumnFill, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) -> io::Result<()> {
-        self.finish_composition();
         fill.apply(&mut self.model)?;
         self.changed(window, cx);
         Ok(())

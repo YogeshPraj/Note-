@@ -1,13 +1,14 @@
-//! Editor behaviour inside a real GPUI window: completion popup, read-only limits and wrapped Up/Down.
+//! Editor behaviour inside a real GPUI window: completion popup, read-only limits, and the editing surface and model
+//! staying equal (`bridge.rs`).
 use super::Editor;
-use gpui_kit::{AppContext as _, Entity, TestAppContext, WindowHandle, base::Root, test::TestWindowExt as _};
+use gpui_kit::{AppContext as _, Entity, TestAppContext, WindowHandle, base::Root};
 use notepp_core::{commands as c, settings::Settings};
 
 fn open(cx: &mut TestAppContext, text: &str) -> (WindowHandle<Root>, Entity<Editor>) {
     cx.update(gpui_kit::init);
     let mut editor = None;
     let handle = cx.add_window(|window, cx| {
-        let view = cx.new(|cx| Editor::new(text, &Settings::default(), cx));
+        let view = cx.new(|cx| Editor::new(text, &Settings::default(), window, cx));
         editor = Some(view.clone());
         Root::new(view, window, cx)
     });
@@ -57,27 +58,41 @@ fn read_only_documents_reject_completion_without_changing_text_or_history(cx: &m
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn wrapped_up_and_down_move_between_visual_rows_of_one_line(cx: &mut TestAppContext) {
-    let (window, editor) = open(cx, &"word ".repeat(2000));
+/// Type `text` over `range` on the surface, as the keyboard would, and let its change event arrive.
+fn type_on_surface(cx: &mut TestAppContext, window: WindowHandle<Root>, editor: &Entity<Editor>, range: std::ops::Range<usize>, text: &str) {
     cx.update_window(window.into(), |_, window, cx| {
-        editor.update(cx, |editor, cx| editor.command(c::ID_WRAP, window, cx));
-        window.render_frame(cx);
-    })
-    .unwrap();
-    cx.update_window(window.into(), |_, _, cx| {
-        editor.update(cx, |editor, _| {
-            assert!(editor.visual_vertical(false, false).unwrap());
-            let first = editor.model.cursor();
-            assert!(first > 0 && editor.model.caret_position().line == 0);
-            assert!(editor.visual_vertical(false, false).unwrap());
-            assert!(editor.model.cursor() > first);
-            assert!(editor.visual_vertical(true, false).unwrap());
-            assert_eq!(editor.model.cursor(), first);
-            assert!(editor.visual_vertical(true, true).unwrap());
-            assert_eq!(editor.model.cursor(), 0);
-            assert!(!editor.visual_vertical(true, false).unwrap());
+        let state = editor.read(cx).bridge.state.clone();
+        state.update(cx, |state, cx| {
+            state.set_selected_range(range, cx);
+            state.replace(text.to_owned(), window, cx);
         });
     })
     .unwrap();
+    cx.run_until_parked();
+}
+
+fn surface_text(cx: &mut TestAppContext, editor: &Entity<Editor>) -> String {
+    cx.update(|cx| editor.read(cx).bridge.state.read(cx).text().to_string())
+}
+
+#[gpui_kit::test]
+fn typing_reaches_the_model_with_the_documents_line_breaks(cx: &mut TestAppContext) {
+    let (window, editor) = open(cx, "a\r\nb");
+    type_on_surface(cx, window, &editor, 1..1, "x\ny");
+    assert_eq!(cx.update(|cx| editor.read(cx).model.text()), "ax\r\ny\r\nb", "a typed break is the document's CRLF");
+    assert_eq!(surface_text(cx, &editor), "ax\r\ny\r\nb", "the surface takes the model's text back");
+    cx.update_window(window.into(), |_, window, cx| editor.update(cx, |editor, cx| editor.command(c::ID_UNDO, window, cx))).unwrap();
+    cx.run_until_parked();
+    assert_eq!(surface_text(cx, &editor), "a\r\nb", "the model's Undo shows on the surface");
+}
+
+#[gpui_kit::test]
+fn overtype_replaces_the_next_character_but_not_the_line_break(cx: &mut TestAppContext) {
+    let (window, editor) = open(cx, "ab\ncd");
+    cx.update(|cx| editor.update(cx, |editor, _| editor.model.set_overtype(true)));
+    type_on_surface(cx, window, &editor, 0..0, "X");
+    type_on_surface(cx, window, &editor, 2..2, "Y");
+    type_on_surface(cx, window, &editor, 4..4, "Z");
+    assert_eq!(cx.update(|cx| editor.read(cx).model.text()), "XbY\nZd");
+    assert_eq!(surface_text(cx, &editor), "XbY\nZd");
 }

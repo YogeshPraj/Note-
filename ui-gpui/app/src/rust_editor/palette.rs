@@ -32,7 +32,6 @@ impl Editor {
     pub(crate) fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         if self.palette != palette {
             self.palette = palette;
-            self.layout = super::view::Layout::default();
             cx.notify();
         }
     }

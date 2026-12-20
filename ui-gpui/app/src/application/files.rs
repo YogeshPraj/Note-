@@ -46,6 +46,7 @@ impl Application {
     }
 
     pub(super) fn save_document(&mut self, id: u64, save_as: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_editors(window, cx);
         let Some(index) = self.document_index(id) else {
             self.report("The document to save was closed.", cx);
             return;

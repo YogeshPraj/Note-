@@ -1,0 +1,23 @@
+{
+  "_notepp_profile": true,
+  "version": 1,
+  "fingerprint": "15db6bd9",
+  "createdAt": "2026-12-20T21:27:19Z",
+  "wrappedKeys": [
+    {
+      "method": "password",
+      "kdf": "PBKDF2-SHA256",
+      "iter": 600000,
+      "salt": "UsdoD7qmxwR0A+RrgEoDhA==",
+      "wrappedDek": "hPm/Sp9te39g+gGrQdtsTsYlRHS7lAoia3CKpO7GDJvHjTpYRn/IisPXN4tXkBLd",
+      "wrapIv": "9wDTKMCZOdO1rRcB"
+    },
+    {
+      "method": "recovery",
+      "kdf": "HKDF-SHA256",
+      "salt": "FKqykrfrYWGRzeyVuMV6Hw==",
+      "wrappedDek": "jLpo89QFseiiwhwTcEnOSdJmPWY2BX+rYHRHw2YofQKeyjv45j4+ZiaECDdFXaYU",
+      "wrapIv": "0fVAH229UjWDKfn7"
+    }
+  ]
+}

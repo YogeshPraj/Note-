@@ -1,18 +1,12 @@
-//! The native services on systems without them. Each one reports [`NativeError::Unsupported`] so that the application
-//! still starts, edits and saves; only the tray, system-wide keys, screen capture and native message boxes are missing
-//! there. The shell and start-up services are in `unix.rs`. The single-instance claim does not live here: it is a portable file lock.
+//! The native services' shared types and the clock on macOS and Linux. The services themselves are in `unix.rs`
+//! (shell, start-up, message box), `tray_unix.rs`, `hotkey_unix.rs`, `capture_unix.rs` and the window modules. The
+//! single-instance claim does not live here: it is a portable file lock.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use notepp_core::edit::{DateTime, format_date_time};
-use notepp_core::shortcuts::Chord;
 
 use super::NativeError;
-use crate::platform::capture::{Selection, Shot};
-
-const NO_TRAY: &str = "The tray icon is only available on Windows";
-const NO_KEYS: &str = "System-wide capture keys are only available on Windows";
-const NO_CAPTURE: &str = "Screen capture is only available on Windows";
 
 pub(crate) const SLOTS: usize = 2;
 
@@ -38,35 +32,6 @@ pub(crate) struct ScreenRect {
     pub height: i32,
 }
 
-/// No window handle can be checked here, so none is ever created.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct NativeWindow(isize);
-
-impl NativeWindow {
-    pub fn from_raw(_raw: isize) -> Result<Self, NativeError> {
-        Err(NativeError::Unsupported(NO_TRAY))
-    }
-    #[cfg(test)]
-    pub fn unchecked_for_tests(raw: isize) -> Self {
-        Self(raw)
-    }
-    pub fn is_visible(self) -> bool {
-        true
-    }
-    pub fn is_foreground(self) -> bool {
-        false
-    }
-    pub fn hide(self) -> Result<(), NativeError> {
-        Err(NativeError::Unsupported(NO_TRAY))
-    }
-    pub fn restore(self, _how: Activation) -> Result<(), NativeError> {
-        Err(NativeError::Unsupported(NO_TRAY))
-    }
-    pub fn display_bounds(self) -> Result<ScreenRect, NativeError> {
-        Err(NativeError::Unsupported(NO_CAPTURE))
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TrayEvent {
     Open,
@@ -78,51 +43,6 @@ pub(crate) struct TrayImage {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
-}
-
-#[derive(Debug)]
-pub(crate) struct Tray;
-
-impl Tray {
-    pub fn start(_image: &TrayImage, _tooltip: &str) -> Result<Self, NativeError> {
-        Err(NativeError::Unsupported(NO_TRAY))
-    }
-    pub fn show(&self) -> Result<(), NativeError> {
-        Err(NativeError::Unsupported(NO_TRAY))
-    }
-    pub fn hide(&self) -> Result<(), NativeError> {
-        Err(NativeError::Unsupported(NO_TRAY))
-    }
-    pub fn drain(&self) -> Vec<TrayEvent> {
-        Vec::new()
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct HotkeyService;
-
-impl HotkeyService {
-    pub fn start() -> Result<Self, NativeError> {
-        Err(NativeError::Unsupported(NO_KEYS))
-    }
-    pub fn set(&self, _chords: [Option<Chord>; SLOTS]) -> Result<[Registration; SLOTS], NativeError> {
-        Err(NativeError::Unsupported(NO_KEYS))
-    }
-    pub fn drain(&self) -> Vec<usize> {
-        Vec::new()
-    }
-}
-
-pub(crate) fn grab_screen(_area: ScreenRect) -> Result<Shot, NativeError> {
-    Err(NativeError::Unsupported(NO_CAPTURE))
-}
-
-pub(crate) fn select_region(_shot: &Shot) -> Result<Option<Selection>, NativeError> {
-    Err(NativeError::Unsupported(NO_CAPTURE))
-}
-
-pub(crate) fn ask_retry(_title: &str, _text: &str) -> Result<bool, NativeError> {
-    Err(NativeError::Unsupported("Message boxes are only available on Windows"))
 }
 
 /// The local date and time from the system; UTC when the system's `date` cannot run.
@@ -171,10 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn services_report_unsupported_instead_of_failing_startup() {
-        assert!(matches!(Tray::start(&TrayImage { width: 1, height: 1, rgba: vec![0; 4] }, "t"), Err(NativeError::Unsupported(_))));
-        assert!(matches!(HotkeyService::start(), Err(NativeError::Unsupported(_))));
-        assert!(matches!(NativeWindow::from_raw(1), Err(NativeError::Unsupported(_))));
+    fn the_regional_date_is_always_available() {
         assert!(regional_date_time(true).is_ok());
     }
 }

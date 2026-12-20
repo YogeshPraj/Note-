@@ -297,6 +297,13 @@ target_include_directories(wxdragon PRIVATE
 )
 
 # --- Set link libraries ---
+# window.cpp reads GTK and ATK directly for accessibility on Linux: their headers must be found.
+if(UNIX AND NOT APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(WXD_GTK REQUIRED gtk+-3.0 atk)
+    target_include_directories(wxdragon PRIVATE ${WXD_GTK_INCLUDE_DIRS})
+endif()
+
 target_link_libraries(wxdragon PRIVATE wx::base)
 if(wxUSE_GUI)
     target_link_libraries(wxdragon PRIVATE wx::core wx::adv)

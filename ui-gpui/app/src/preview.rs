@@ -168,6 +168,11 @@ impl Preview {
         self.native.as_ref().ok_or_else(|| io::Error::other("Preview browser is not initialized."))?.eval(script)
     }
 
+    /// Take the keyboard back from the preview's browser (see [`crate::platform::webview::Native::release_focus`]).
+    pub(crate) fn release_focus(&self) -> io::Result<()> {
+        self.native.as_ref().map_or(Ok(()), crate::platform::webview::Native::release_focus)
+    }
+
     /// True once the page has loaded, so exporter scripts can run.
     pub(crate) fn ready(&self) -> bool {
         self.native.is_some() && self.phase == Phase::Loaded

@@ -118,6 +118,12 @@ impl Native {
     pub(crate) fn eval(&self, script: &str) -> io::Result<()> {
         self.view.evaluate_script(script).map_err(io::Error::other)
     }
+
+    /// Give the keyboard back to the application window: a browser that was clicked keeps it otherwise, and typing
+    /// then goes to the page instead of the editor beside it.
+    pub(crate) fn release_focus(&self) -> io::Result<()> {
+        self.view.focus_parent().map_err(io::Error::other)
+    }
 }
 
 pub(crate) fn pump() {

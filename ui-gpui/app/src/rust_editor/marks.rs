@@ -175,7 +175,6 @@ impl Editor {
         if self.busy {
             return Err(io::Error::other("A document operation is in progress."));
         }
-        self.finish_composition();
         Ok(())
     }
 
@@ -198,7 +197,6 @@ impl Editor {
         let index =
             line.checked_sub(1).filter(|index| *index < self.model.line_count()).ok_or_else(|| io::Error::other("The line is outside the document."))?;
         let width = self.model.lines()[index].chars().count();
-        self.finish_composition();
         self.model.goto_position(Position::new(index, column.map_or(0, |column| column.saturating_sub(1)).min(width)), false)?;
         self.changed(window, cx);
         Ok(())
@@ -209,7 +207,6 @@ impl Editor {
     /// # Errors
     /// Fails for read-only documents, size and line limits.
     pub(crate) fn insert_text(&mut self, text: &str, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) -> io::Result<()> {
-        self.finish_composition();
         let edits = self.model.selection_edits(Some(text), false);
         limits::check_batch(&self.model, &edits)?;
         self.model.apply_at_carets(edits)?;

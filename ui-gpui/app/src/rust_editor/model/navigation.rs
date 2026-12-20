@@ -5,29 +5,18 @@
 use super::{Model, Movement, Position};
 
 impl Model {
-    /// Move by Unicode scalars; vertical motion preserves the preferred scalar column.
+    /// Move by one Unicode scalar (the caret moves on the editing surface; commands use this to delete).
     /// Read-only documents still support navigation and selection.
     pub fn move_cursor(&mut self, movement: Movement, extend: bool) {
         let head = self.selection.head;
-        let vertical = matches!(movement, Movement::Up | Movement::Down);
-        let position = if !extend && self.selection.anchor != head && matches!(movement, Movement::Left | Movement::Right) {
+        let position = if !extend && self.selection.anchor != head {
             if movement == Movement::Left { self.selection.start() } else { self.selection.end() }
+        } else if movement == Movement::Left {
+            self.left(head)
         } else {
-            match movement {
-                Movement::Left => self.left(head),
-                Movement::Right => self.right(head),
-                Movement::Up | Movement::Down => {
-                    let column = *self.preferred_column.get_or_insert(head.column);
-                    let line = if movement == Movement::Up { head.line.saturating_sub(1) } else { (head.line + 1).min(self.lines.len() - 1) };
-                    Position::new(line, column.min(self.lines[line].chars().count()))
-                }
-                Movement::Home => Position::new(head.line, 0),
-                Movement::End => Position::new(head.line, self.lines[head.line].chars().count()),
-            }
+            self.right(head)
         };
-        if !vertical {
-            self.preferred_column = None;
-        }
+        self.preferred_column = None;
         self.selection = self.selection.moved(position, extend);
     }
 

@@ -62,7 +62,7 @@ impl Application {
             return;
         };
         self.next_id = id;
-        let editor = cx.new(|cx| Editor::new(text, &self.settings, cx));
+        let editor = cx.new(|cx| Editor::new(text, &self.settings, window, cx));
         self.bind_editor_events(&editor, window, cx);
         editor.update(cx, |editor, cx| {
             editor.set_path_language(path.as_deref());
@@ -122,7 +122,17 @@ impl Application {
         self.sync(cx);
     }
 
+    /// Every document's model up to its editing surface (see `Editor::sync_surface`), before anything reads them.
+    pub(super) fn sync_editors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for page in &self.pages {
+            if let Page::Document(doc) = page {
+                doc.editor.update(cx, |editor, cx| editor.sync_surface(window, cx));
+            }
+        }
+    }
+
     pub(super) fn command(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_editors(window, cx);
         if !self.enabled(id, cx) {
             self.report("This command is not available in the current state.", cx);
             return;

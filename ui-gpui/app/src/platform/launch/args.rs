@@ -80,6 +80,8 @@ mod tests {
         assert_eq!(args.files, [cwd.join("new \u{e9}.txt"), cwd.join("..\\up.txt"), absolute]);
     }
 
+    // Windows names are UTF-16 and can hold unpaired surrogates; Unix names are bytes and need no such test.
+    #[cfg(windows)]
     #[test]
     fn non_unicode_names_survive() {
         use std::os::windows::ffi::OsStringExt;

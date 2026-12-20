@@ -1,6 +1,6 @@
 //! Search > Style Token: five colour slots over byte ranges that follow edits and undo (tracked by the model).
 use super::{Editor, decor};
-use gpui_kit::{Bounds, Context, Window, component::ActiveTheme as _, fill, point, px, size};
+use gpui_kit::Window;
 use notepp_core::{commands as c, search::next_range, tables::SLOT_NAMES};
 use std::{io, ops::Range};
 
@@ -116,23 +116,6 @@ impl Editor {
             return Err(io::Error::other(format!("Nothing is styled with the {name} style")));
         }
         crate::platform::clipboard::owner(window).and_then(|owner| crate::platform::clipboard::copy_text(owner, &pieces.join("\r\n")))
-    }
-
-    /// Paint the style colours behind the text of one row.
-    pub(super) fn paint_styles(&self, layout: &super::view::Layout, row: &super::view::Row, line_start: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let (low, high) = row.span();
-        let theme = cx.theme();
-        let colours = [theme.yellow, theme.green, theme.blue, theme.magenta, theme.red];
-        for (slot, colour) in colours.into_iter().enumerate() {
-            for range in self.model.style_ranges(slot) {
-                let (start, end) = (range.start.saturating_sub(line_start), range.end.saturating_sub(line_start));
-                if range.end <= line_start + low || range.start > line_start + high {
-                    continue;
-                }
-                let (left, right) = (row.x_at(start.clamp(low, high)), row.x_at(end.clamp(low, high)));
-                window.paint_quad(fill(Bounds::new(point(left, row.origin.y), size((right - left).max(px(2.)), layout.height)), colour.opacity(0.45)));
-            }
-        }
     }
 }
 

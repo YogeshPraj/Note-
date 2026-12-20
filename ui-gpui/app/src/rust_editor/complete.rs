@@ -168,24 +168,21 @@ impl Editor {
         self.changed(window, cx);
     }
 
-    /// Record where the popup belongs, relative to the editor surface; repaint once when it moved.
-    pub(super) fn sync_popup_anchor(&mut self, cx: &mut Context<Self>) {
-        let anchor = if self.completion_visible() { self.popup_position() } else { None };
-        if anchor != self.state.popup_anchor {
-            self.state.popup_anchor = anchor;
-            cx.notify();
-        }
-    }
-
-    fn popup_position(&self) -> Option<gpui_kit::Point<gpui_kit::Pixels>> {
-        let origin = self.layout.bounds?.origin;
-        let caret = self.range_bounds(self.model.cursor()..self.model.cursor())?;
-        Some(gpui_kit::point(caret.left() - origin.x, caret.bottom() - origin.y))
+    /// Under the caret, relative to the editor area, from the surface's last layout.
+    fn popup_position(&self, cx: &gpui_kit::App) -> Option<gpui_kit::Point<gpui_kit::Pixels>> {
+        let state = self.bridge.state.read(cx);
+        // The surface's caret geometry is the one its own completion menu anchors to.
+        let geometry = state.prepaint_caret_geometry()?;
+        let (caret, area) = (geometry.cursor_bounds(), state.input_bounds());
+        Some(gpui_kit::point(caret.left() - area.left(), caret.bottom() - area.top()))
     }
 
     /// The pick-list or call-tip box for `render`, absolutely positioned under the caret.
     pub(super) fn completion_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let anchor = self.state.popup_anchor?;
+        if !self.completion_visible() {
+            return None;
+        }
+        let anchor = self.popup_position(cx)?;
         let theme = cx.theme();
         let (background, foreground, border, active) = (theme.background, theme.foreground, theme.border, theme.list_active);
         let frame = div().absolute().left(anchor.x).top(anchor.y).min_w(px(160.)).border_1().border_color(border).bg(background).text_color(foreground);

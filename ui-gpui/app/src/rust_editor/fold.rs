@@ -1,7 +1,13 @@
-//! Folding and hidden lines: pure range discovery plus the editor commands that collapse and reveal them.
-use super::{Editor, model::Position};
+//! Folding and hidden lines: pure range discovery, and the fold commands, which the editing surface carries out (it
+//! draws the fold markers and keeps the caret out of collapsed lines).
+use super::Editor;
+use gpui_kit::component::input::{EditorState, FoldRange};
 use notepp_core::commands as c;
-use std::io;
+use std::{cell::RefCell, io, rc::Rc};
+
+/// Hide Lines ranges `(header, last hidden line, line count when hidden)`, shared with the surface's highlighter, which
+/// offers them as folds. One stops applying once the document's line count changes.
+pub(super) type Hidden = Rc<RefCell<Vec<(usize, usize, usize)>>>;
 
 /// A foldable block: the header stays visible and `start + 1..=end` is hidden when collapsed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,96 +100,69 @@ fn by_indent(lines: &[String], tab: usize) -> Vec<(usize, usize)> {
     found
 }
 
+/// What the surface can fold: the blocks, then the Hide Lines ranges still valid for `lines`.
+pub(super) fn candidates(lines: &[String], lexer: &str, tab: usize, hidden: &Hidden) -> Vec<FoldRange> {
+    let count = lines.len();
+    let hidden = hidden.borrow();
+    let shown = hidden.iter().filter(|(_, end, when)| *when == count && *end < count).map(|(start, end, _)| (*start, *end));
+    let mut all: Vec<(usize, usize)> = shown.chain(ranges(lines, lexer, tab).into_iter().map(|fold| (fold.start, fold.end))).collect();
+    all.sort_by_key(|(start, end)| (*start, std::cmp::Reverse(*end)));
+    all.dedup_by_key(|(start, _)| *start);
+    all.into_iter().map(|(start, end)| FoldRange::new(start, end)).collect()
+}
+
 impl Editor {
     fn fold_ranges(&self) -> Vec<Fold> {
         ranges(self.model.lines(), self.state.lexer, self.tab_width())
     }
 
-    /// Whether the line is hidden by a collapsed fold or a Hide Lines range.
-    pub(super) fn is_hidden(&self, line: usize) -> bool {
-        self.state.folds.iter().chain(&self.state.hidden).any(|(start, end)| *start < line && line <= *end)
-    }
-
-    /// Collapsed headers, for the gutter.
-    pub(super) fn is_folded_header(&self, line: usize) -> bool {
-        self.state.folds.iter().any(|(start, _)| *start == line)
-    }
-
-    /// Drop any fold covering `line`, so the caret never sits on a hidden line.
-    pub(super) fn reveal_line(&mut self, line: usize) {
-        self.state.folds.retain(|(start, end)| !(*start < line && line <= *end));
-        self.state.hidden.retain(|(start, end)| !(*start < line && line <= *end));
-    }
-
-    /// Folds belong to a line layout: any edit that changes the line count forgets them.
-    pub(super) fn sync_folds(&mut self) {
-        let count = self.model.line_count();
-        if self.state.fold_lines != count {
-            self.state.fold_lines = count;
-            self.state.folds.clear();
-            self.state.hidden.clear();
-        }
-    }
-
-    /// Toggle the fold whose header is `line`; false when the line is not a header.
-    pub(super) fn toggle_fold(&mut self, line: usize) -> bool {
-        if let Some(index) = self.state.folds.iter().position(|(start, _)| *start == line) {
-            self.state.folds.remove(index);
-            return true;
-        }
-        match self.fold_ranges().into_iter().find(|fold| fold.start == line) {
-            Some(fold) => {
-                self.state.folds.push((fold.start, fold.end));
-                true
+    /// Fold (`folded`) or unfold the blocks starting on `headers`.
+    fn set_folded(&self, headers: impl IntoIterator<Item = usize>, folded: bool, cx: &mut gpui_kit::Context<Self>) {
+        self.bridge.state.update(cx, |state, cx| {
+            for header in headers {
+                state.set_folded(header, folded, cx);
             }
-            None => false,
-        }
+        });
     }
 
-    pub(super) fn fold_command(&mut self, id: usize) -> io::Result<()> {
-        self.sync_folds();
+    pub(super) fn fold_command(&mut self, id: usize, cx: &mut gpui_kit::Context<Self>) -> io::Result<()> {
         let caret = self.model.caret_position().line;
+        let around = |fold: &Fold| fold.start <= caret && caret <= fold.end;
         match id {
-            c::ID_FOLD_ALL => self.state.folds = self.fold_ranges().into_iter().map(|fold| (fold.start, fold.end)).collect(),
-            c::ID_UNFOLD_ALL => self.state.folds.clear(),
-            c::ID_FOLD_CUR => {
-                let fold = self.fold_ranges().into_iter().filter(|fold| fold.start <= caret && caret <= fold.end).max_by_key(|fold| fold.start);
-                let fold = fold.ok_or_else(|| io::Error::other("The caret is not inside a foldable block."))?;
-                self.state.folds.push((fold.start, fold.end));
+            c::ID_FOLD_ALL => self.bridge.state.update(cx, EditorState::fold_all),
+            c::ID_UNFOLD_ALL => {
+                self.bridge.hidden.borrow_mut().clear();
+                self.bridge.state.update(cx, EditorState::unfold_all);
             }
-            c::ID_UNFOLD_CUR => self.state.folds.retain(|(start, end)| !(*start <= caret && caret <= *end)),
-            c::ID_HIDE_LINES => return self.hide_selected_lines(),
+            c::ID_FOLD_CUR => {
+                let fold = self.fold_ranges().into_iter().filter(around).max_by_key(|fold| fold.start);
+                let fold = fold.ok_or_else(|| io::Error::other("The caret is not inside a foldable block."))?;
+                self.set_folded([fold.start], true, cx);
+            }
+            c::ID_UNFOLD_CUR => self.set_folded(self.fold_ranges().into_iter().filter(around).map(|fold| fold.start).collect::<Vec<_>>(), false, cx),
+            c::ID_HIDE_LINES => return self.hide_selected_lines(cx),
             id => {
                 let (fold, level) = level_of(id).ok_or_else(|| io::Error::other("Unknown fold command."))?;
-                let at_level: Vec<Fold> = self.fold_ranges().into_iter().filter(|fold| fold.level == level).collect();
-                if fold {
-                    self.state.folds.extend(at_level.iter().map(|fold| (fold.start, fold.end)));
-                } else {
-                    self.state.folds.retain(|(start, _)| !at_level.iter().any(|fold| fold.start == *start));
-                }
+                let headers: Vec<usize> = self.fold_ranges().into_iter().filter(|block| block.level == level).map(|block| block.start).collect();
+                self.set_folded(headers, fold, cx);
             }
         }
-        self.state.folds.sort_unstable();
-        self.state.folds.dedup();
-        self.keep_caret_visible()
+        Ok(())
     }
 
-    fn hide_selected_lines(&mut self) -> io::Result<()> {
+    /// Hide the selected lines under the line above them, as a fold the surface shows collapsed.
+    fn hide_selected_lines(&mut self, cx: &mut gpui_kit::Context<Self>) -> io::Result<()> {
         let (first, last) = self.model.selected_lines();
         if first == 0 || self.model.selection().is_empty() {
             return Err(io::Error::other("Select lines below the first line to hide them."));
         }
-        self.state.hidden.push((first - 1, last));
-        self.keep_caret_visible()
-    }
-
-    /// Moves a caret that ended up on a hidden line to its visible header.
-    fn keep_caret_visible(&mut self) -> io::Result<()> {
-        let line = self.model.caret_position().line;
-        let header = self.state.folds.iter().chain(&self.state.hidden).filter(|(start, end)| *start < line && line <= *end).map(|(start, _)| *start).min();
-        if let Some(header) = header {
-            self.model.goto_position(Position::new(header, 0), false)?;
-        }
+        self.bridge.hidden.borrow_mut().push((first - 1, last, self.model.line_count()));
+        let label = self.state.label;
+        self.bridge.state.update(cx, |state, cx| {
+            // A new highlighter offers the new range; the request folds it once it is offered.
+            state.set_highlighter(label, cx);
+            state.set_initial_folded_lines([first - 1], cx);
+        });
         Ok(())
     }
 }
@@ -211,6 +190,15 @@ mod tests {
     #[test]
     fn single_line_braces_do_not_fold() {
         assert_eq!(ranges(&lines("let x = { 1 };"), "rust", 4), Vec::new());
+    }
+
+    #[test]
+    fn hidden_ranges_fold_until_the_line_count_changes() {
+        let text = lines("a\nb\nc\nd");
+        let hidden = Hidden::default();
+        hidden.borrow_mut().push((0, 2, 4));
+        assert_eq!(candidates(&text, "null", 4, &hidden), [FoldRange::new(0, 2)]);
+        assert_eq!(candidates(&lines("a\nb"), "null", 4, &hidden), []);
     }
 
     #[test]

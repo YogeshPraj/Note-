@@ -15,6 +15,7 @@ mod history;
 mod multi;
 mod navigation;
 mod positions;
+pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 mod track;
@@ -65,10 +66,6 @@ impl Selection {
 pub enum Movement {
     Left,
     Right,
-    Up,
-    Down,
-    Home,
-    End,
 }
 
 /// The authoritative document and editing history for one opt-in editor tab.
@@ -83,6 +80,8 @@ pub struct Model {
     revision: u64,
     state: u64,
     saved_state: Option<u64>,
+    /// The saved text's fingerprint: an edit on the surface that brings it back is not a change (see `sync_from`).
+    saved_fingerprint: Option<u64>,
     next_state: u64,
     undo: Vec<history::Group>,
     redo: Vec<history::Group>,
@@ -108,6 +107,7 @@ impl Model {
             revision: 0,
             state: 0,
             saved_state: Some(0),
+            saved_fingerprint: Some(sync::fingerprint(text)),
             next_state: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -205,11 +205,13 @@ impl Model {
     pub fn mark_saved(&mut self) {
         self.flush_pending();
         self.saved_state = Some(self.state);
+        self.saved_fingerprint = Some(sync::fingerprint(&self.text()));
     }
 
     /// A recovered document has no known savepoint in its newly created history.
     pub fn mark_unsaved(&mut self) {
         self.saved_state = None;
+        self.saved_fingerprint = None;
     }
 
     pub fn is_read_only(&self) -> bool {

@@ -36,64 +36,6 @@ impl Model {
         Ok(self.byte_offset(position))
     }
 
-    /// `RSCode`'s UTF-16-column adapter, modified to reject surrogate interiors.
-    ///
-    /// # Errors
-    /// Returns `InvalidInput` for an invalid line, column or surrogate boundary.
-    pub fn position_from_utf16(&self, line: usize, column: usize) -> io::Result<Position> {
-        let text = self.lines.get(line).ok_or_else(|| invalid("line exceeds document length"))?;
-        let mut units = 0;
-        for (index, c) in text.chars().enumerate() {
-            if units == column {
-                return Ok(Position::new(line, index));
-            }
-            units += c.len_utf16();
-            if units > column {
-                return Err(invalid("column splits a UTF-16 surrogate pair"));
-            }
-        }
-        if units == column { Ok(Position::new(line, text.chars().count())) } else { Err(invalid("column exceeds line length")) }
-    }
-
-    /// `RSCode`'s `utf16_column`, with strict position validation.
-    ///
-    /// # Errors
-    /// Returns `InvalidInput` if the position does not exist.
-    pub fn utf16_column(&self, position: Position) -> io::Result<usize> {
-        self.validate_position(position)?;
-        Ok(self.lines[position.line].chars().take(position.column).map(char::len_utf16).sum())
-    }
-
-    /// Convert a global UTF-16 offset (including original EOL units) to bytes.
-    ///
-    /// # Errors
-    /// Returns `InvalidInput` for out-of-range or surrogate/CRLF-interior offsets.
-    pub fn offset_from_utf16(&self, mut units: usize) -> io::Result<usize> {
-        for (index, line) in self.lines.iter().enumerate() {
-            let length = line.encode_utf16().count();
-            if units <= length {
-                return self.offset_at(self.position_from_utf16(index, units)?);
-            }
-            let separator = self.separators.get(index).map_or(0, String::len);
-            if units < length + separator {
-                return Err(invalid("offset splits a CRLF line ending"));
-            }
-            units -= length + separator;
-        }
-        Err(invalid("UTF-16 offset exceeds document length"))
-    }
-
-    /// Convert an exact global UTF-8 offset to UTF-16 units.
-    ///
-    /// # Errors
-    /// Returns `InvalidInput` for an invalid byte or CRLF-interior boundary.
-    pub fn offset_to_utf16(&self, offset: usize) -> io::Result<usize> {
-        let position = self.position_at(offset)?;
-        let before = self.lines[..position.line].iter().map(|line| line.encode_utf16().count()).sum::<usize>()
-            + self.separators[..position.line].iter().map(String::len).sum::<usize>();
-        Ok(before + self.utf16_column(position)?)
-    }
-
     pub(super) fn validate_position(&self, position: Position) -> io::Result<()> {
         let line = self.lines.get(position.line).ok_or_else(|| invalid("line exceeds document length"))?;
         if position.column > line.chars().count() {

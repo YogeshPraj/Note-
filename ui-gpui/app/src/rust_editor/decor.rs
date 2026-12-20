@@ -1,9 +1,6 @@
-//! Editor decorations: caret-line background, edge-column guide and smart highlighting of the word at the caret.
-use super::{
-    Editor,
-    view::{Layout, Row},
-};
-use gpui_kit::{Bounds, Context, Window, component::ActiveTheme as _, fill, point, px, size};
+//! The edge-column guide, and the word smart highlighting marks (drawn as surface decorations, `decorate.rs`).
+use super::Editor;
+use gpui_kit::{Context, Styled as _, Window, component::ActiveTheme as _, div, px};
 use notepp_core::num::{to_u16, to_usize};
 use std::ops::Range;
 
@@ -47,34 +44,20 @@ impl Editor {
         word_at(line, byte).filter(|word| word.chars().count() >= 2).map(str::to_owned)
     }
 
-    /// Paint what sits behind the text of one row: the caret line and smart-highlight matches.
-    pub(super) fn paint_backdrop(&self, layout: &Layout, row: &Row, line_start: usize, smart: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(bounds) = layout.bounds else { return };
-        let (low, high) = row.span();
-        let caret = self.model.cursor().checked_sub(line_start);
-        if self.settings.caret_line && self.model.selection().is_empty() && caret.is_some_and(|relative| row.contains(relative)) {
-            let area = Bounds::new(point(bounds.left() + layout.gutter, row.origin.y), size(bounds.size.width - layout.gutter, layout.height));
-            window.paint_quad(fill(area, cx.theme().list_active.opacity(0.35)));
-        }
-        let text = self.model.lines().get(row.number).map_or("", String::as_str);
-        for found in smart.map(|word| occurrences(text, word)).unwrap_or_default().into_iter().filter(|found| found.end > low && found.start <= high) {
-            let (left, right) = (row.x_at(found.start), row.x_at(found.end));
-            window.paint_quad(fill(Bounds::new(point(left, row.origin.y), size((right - left).max(px(2.)), layout.height)), cx.theme().cyan.opacity(0.25)));
-        }
-        self.paint_styles(layout, row, line_start, window, cx);
-    }
-
-    /// Vertical guide at the configured edge column.
-    pub(super) fn paint_edge(&self, layout: &Layout, window: &mut Window, cx: &mut Context<Self>) {
-        let column = to_usize(self.settings.edge_column.unsigned_abs());
-        let Some(bounds) = layout.bounds else { return };
+    /// The vertical guide at the configured edge column, over the surface (not with word wrap, as before).
+    pub(super) fn edge_guide(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+        let column = self.settings.edge_column.unsigned_abs();
         if column == 0 || self.state.flow.wrap {
-            return;
+            return None;
         }
-        let left = bounds.left() + layout.gutter - self.scroll.x + layout.cell * f32::from(to_u16(column));
-        if left > bounds.left() + layout.gutter && left < bounds.right() {
-            window.paint_quad(fill(Bounds::new(point(left, bounds.top()), size(px(1.), bounds.size.height)), cx.theme().border));
-        }
+        let state = self.bridge.state.read(cx);
+        let (text, area) = (state.text_bounds()?, state.input_bounds());
+        let style = window.text_style();
+        let font_size = style.font_size.to_pixels(window.rem_size());
+        let run = gpui_kit::TextRun { len: 1, font: style.font(), color: cx.theme().border, background_color: None, underline: None, strikethrough: None };
+        let cell = window.text_system().shape_line("0".into(), font_size, &[run], None).width;
+        let left = text.left() + state.line_number_width() + state.scroll_offset().x + cell * f32::from(to_u16(to_usize(column))) - area.left();
+        (left > px(0.) && left < area.size.width).then(|| div().absolute().top_0().bottom_0().left(left).w(px(1.)).bg(cx.theme().border))
     }
 }
 

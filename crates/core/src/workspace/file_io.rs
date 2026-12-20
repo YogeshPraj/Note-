@@ -3,78 +3,71 @@
 use super::*;
 
 impl<S: Send> Workspace<S> {
-    /// The active tab as it would be written to disk.
-    pub(super) fn current_bytes(&self) -> Vec<u8> {
-        let t = &self.tabs[self.active];
-        match t.kind {
-            TabKind::Whiteboard => t.content.clone().into_bytes(),
-            TabKind::Image => crate::image::from_content(&t.content),
-            TabKind::Text => doc::encode(&sci::get_text(&self.sci), t.enc),
-        }
-    }
-
     /// The active tab as it goes to `path`: encrypted when the tab is protected (asking for the
     /// password first if the profile is locked). None when that was declined or failed.
-    pub(super) fn bytes_for(&mut self, ui: &dyn Ui, path: &Path) -> Option<Vec<u8>> {
+    fn save_job(&mut self, ui: &dyn Ui, path: &Path) -> Option<crate::save_job::SaveJob> {
+        if !self.allow_document_save(ui) {
+            return None;
+        }
+        use crate::save_job::{Content, SaveJob};
         if self.is_image() {
-            // A picture goes out in the format the file name asks for.
-            return match crate::image::encode_for(&self.current_bytes(), path) {
-                Ok(b) => Some(b),
-                Err(e) => {
-                    ui.error(&format!("Cannot save {}\n\n{e}", path.display()));
-                    None
-                }
-            };
+            return Some(SaveJob { path: path.into(), content: Content::Image(self.tabs[self.active].content.clone()) });
         }
-        match self.word_bytes(ui, path) {
-            word::Word::Other => {}
-            word::Word::Failed => return None,
-            word::Word::Bytes(b) => return Some(b),
+        if self.is_whiteboard() {
+            return Some(SaveJob { path: path.into(), content: Content::Whiteboard(self.tabs[self.active].content.clone()) });
         }
-        if self.is_page() || !self.tabs[self.active].encrypted {
-            return Some(self.current_bytes());
+        let word = crate::docx::is_docx_path(path);
+        if word && self.tabs[self.active].encrypted {
+            ui.error("This pad is encrypted, so it cannot be saved as a Word file.\n\nDecrypt it first.");
+            return None;
         }
+        if word {
+            return Some(SaveJob { path: path.into(), content: Content::Word(zeroize::Zeroizing::new(sci::get_text(&self.sci))) });
+        }
+        let protected = self.tabs[self.active].encrypted;
         let title = self.tabs[self.active].title.clone();
-        if !self.vault.unlocked() && !ui.unlock(&mut self.vault, &title) {
+        if protected && !self.vault.unlocked() && !ui.unlock(&mut self.vault, &title) {
             ui.error(&format!("\"{title}\" is encrypted, so it was not saved.\n\nUnlock encryption to save it."));
             return None;
         }
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        let text = sci::get_text(&self.sci);
-        match self.vault.dek.as_ref().map(|d| crypto::encrypt_text(&text, d, ext)) {
-            Some(Ok(s)) => Some(s.into_bytes()),
-            Some(Err(e)) => {
-                ui.error(&format!("Cannot encrypt \"{title}\"\n\n{e}"));
-                None
+        let key = if protected {
+            let Some(key) = self.vault.dek.clone() else {
+                ui.error(&format!("Cannot save \"{title}\": encryption is still locked."));
+                return None;
+            };
+            Some(key)
+        } else {
+            None
+        };
+        let text = zeroize::Zeroizing::new(sci::get_text(&self.sci));
+        Some(SaveJob { path: path.into(), content: Content::Text { text, encoding: self.tabs[self.active].enc, key } })
+    }
+
+    fn run_save(&mut self, ui: &dyn Ui, path: &Path) -> bool {
+        let Some(job) = self.save_job(ui, path) else { return false };
+        match ui.write_file(job) {
+            Ok(()) => true,
+            Err(crate::error::Error::Cancelled) => false,
+            Err(e) => {
+                ui.error(&format!("Cannot save {}\n\n{e}", path.display()));
+                false
             }
-            None => None,
         }
     }
 
     pub(super) fn write_to(&mut self, ui: &dyn Ui, path: &Path) -> bool {
         let whiteboard = self.is_page();
-        if !whiteboard && !self.tabs[self.active].encrypted {
-            let enc = self.tabs[self.active].enc;
-            if !doc::can_encode(&sci::get_text(&self.sci), enc) && !ui.ask_yes_no(&unmappable_warning(enc)) {
-                return false;
+        if self.run_save(ui, path) {
+            if !whiteboard {
+                self.send(sci::SCI_SETSAVEPOINT, 0, 0);
             }
-        }
-        let Some(bytes) = self.bytes_for(ui, path) else { return false };
-        match files::atomic_write(path, &bytes) {
-            Ok(()) => {
-                if !whiteboard {
-                    self.send(sci::SCI_SETSAVEPOINT, 0, 0);
-                }
-                let t = &mut self.tabs[self.active];
-                t.dirty = false;
-                t.forced_dirty = false;
-                t.disk = stamp_of(path);
-                true
-            }
-            Err(e) => {
-                ui.error(&format!("Cannot save {}\n\n{e}", path.display()));
-                false
-            }
+            let t = &mut self.tabs[self.active];
+            t.dirty = false;
+            t.forced_dirty = false;
+            t.disk = stamp_of(path);
+            true
+        } else {
+            false
         }
     }
 
@@ -104,6 +97,9 @@ impl<S: Send> Workspace<S> {
 
     /// Write the active tab to another file, leaving the tab itself untouched.
     pub fn save_copy_as(&mut self, ui: &dyn Ui) -> Option<PathBuf> {
+        if !self.allow_document_save(ui) {
+            return None;
+        }
         let t = &self.tabs[self.active];
         let mut p = if t.kind == TabKind::Image {
             ui.pick_save_image(&t.path.as_ref().map_or_else(|| t.title.clone(), |p| p.to_string_lossy().into_owned()))?
@@ -118,14 +114,7 @@ impl<S: Send> Workspace<S> {
 
     /// Write the active tab to p as it would be saved there, leaving the tab itself untouched.
     pub(super) fn export_to(&mut self, ui: &dyn Ui, p: &Path) -> Option<PathBuf> {
-        let bytes = self.bytes_for(ui, p)?;
-        match files::atomic_write(p, &bytes) {
-            Ok(()) => Some(p.to_path_buf()),
-            Err(e) => {
-                ui.error(&format!("Cannot save {}\n\n{e}", p.display()));
-                None
-            }
-        }
+        self.run_save(ui, p).then(|| p.to_path_buf())
     }
 
     /// Re-read the active file from disk, discarding unsaved changes after asking.

@@ -15,17 +15,6 @@ pub fn adopt<W: WxWidget + Copy + 'static>(w: W, role: Role) {
     });
 }
 
-/// What a widget is for, which decides its background.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Role {
-    /// Panels, labels, buttons and check boxes.
-    Surface,
-    /// Text boxes and lists.
-    Input,
-    /// Panels that look like the editor itself: the workspace tree and the side lists.
-    Editor,
-}
-
 pub fn background(role: Role) -> Colour {
     colour(current().background(role))
 }
@@ -54,7 +43,13 @@ pub fn own_background(panel: Panel) {
         dc.draw_rectangle(0, 0, size.width, size.height);
     });
     // Repaint when the theme changes.
-    subscribe(move |_| panel.refresh(true, None));
+    subscribe_while(move |_| {
+        if !panel.is_valid() {
+            return false;
+        }
+        panel.refresh(true, None);
+        true
+    });
 }
 
 /// Paint a splitter's sash in the theme's colour: the toolkit draws it in a system colour, which shows as a white bar in
@@ -83,7 +78,13 @@ pub fn own_sash(split: SplitterWindow, pane: Panel) {
         dc.set_brush(c, BrushStyle::Solid);
         dc.draw_rectangle(0, 0, size.width, size.height);
     });
-    subscribe(move |_| split.refresh(true, None));
+    subscribe_while(move |_| {
+        if !split.is_valid() {
+            return false;
+        }
+        split.refresh(true, None);
+        true
+    });
 }
 
 /// Drop the toolkit's themed border: it is drawn in the system colours, which show as a white frame in the dark theme.

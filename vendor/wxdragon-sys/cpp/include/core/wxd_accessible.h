@@ -212,6 +212,10 @@ wxd_Window_GetAccessible(wxd_Window_t* self);
 WXD_EXPORTED void
 wxd_Window_SetAccessibleName(wxd_Window_t* self, const char* name);
 
+// Publish one focus-preserving native alert announcement.
+WXD_EXPORTED void
+wxd_Window_AnnounceAlert(wxd_Window_t* self, const char* text);
+
 // --- Built-in Accessible Property Setters ---
 //
 // These attach a lightweight built-in wxAccessible to the window (created on first

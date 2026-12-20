@@ -5,6 +5,7 @@ use super::*;
 /// Every fixed command, in the palette's order.
 pub static SPECS: &[CommandSpec] = &[
     row(ID_NEW, "&New", "File: New", "Ctrl+N", ""),
+    gated(ID_CANCEL_FILE_WORK, "Cancel File Operation", "File: Cancel File Operation", "Esc", "", |state| state.file_work),
     row(ID_CAPTURE_SCREEN, "Capture &Screen", "File: Capture Screen", "Ctrl+Alt+Shift+S", ""),
     row(ID_CAPTURE_REGION, "Capture &Region...", "File: Capture Region", "Ctrl+Alt+Shift+R", ""),
     row(ID_NEW_WB, "New &Whiteboard", "File: New Whiteboard", "", ""),
@@ -43,6 +44,13 @@ pub static SPECS: &[CommandSpec] = &[
     row(ID_BRAIN_PANEL, "&Panel", "Quick Notes: Panel", "", ""),
     row(ID_BRAIN_EXPORT, "E&xport...", "Quick Notes: Export...", "", ""),
     row(ID_LOG_FOLLOW, "Log Follow (.log / .out / .err)", "View: Log Follow (.log / .out / .err)", "", ""),
+    row(ID_NOTICE_HISTORY, "", "View: Notification History", "", ""),
+    row(ID_LIBRARY, "Personal &Library", "View: Personal Library", "", ""),
+    gated(ID_LIBRARY_FOLDER, "Choose Folder...", "Library: Choose Folder...", "", "", library_page),
+    gated(ID_LIBRARY_REFRESH, "Refresh", "Library: Refresh", "", "", library_page),
+    gated(ID_LIBRARY_SEARCH, "Search", "Library: Search", "", "", library_page),
+    gated(ID_LIBRARY_OPEN, "Open Note", "Library: Open Note", "", "", library_page),
+    gated(ID_LIBRARY_CANCEL, "Cancel", "Library: Cancel", "", "", library_page),
     row(ID_TAB_PIN, "", "Tab: Pin / Unpin Current Tab", "", ""),
     row(ID_FAV_TOGGLE, "", "Tab: Add / Remove Favourite", "", ""),
     row(ID_DOCK_BASE, "", "Tab: Dock Left", "", ""),

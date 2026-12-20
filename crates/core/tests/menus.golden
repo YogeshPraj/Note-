@@ -237,6 +237,7 @@
 3005	Dark mode	true	Some(false)
 5301	Live Preview	Ctrl+Shift+V	true	Some(false)
 5417	Markdown Toolbar	true	Some(false)
+3370	Personal &Library	true	None
 -
 > Panels
   3007	Folder as Workspace	true	Some(false)

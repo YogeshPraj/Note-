@@ -37,6 +37,8 @@ use crate::commands::{
     ID_WRAP, ID_XML_MIN, ID_XML_PRETTY, ID_ZOOMIN, ID_ZOOMOUT, ID_ZOOMRESET,
 };
 use crate::commands::{ID_BRAIN_CAPTURE, ID_BRAIN_EXPORT, ID_BRAIN_FOLDER, ID_BRAIN_PANEL, ID_BRAIN_SEARCH, ID_BRAIN_SELECTION, ID_BRAIN_TODAY};
+use crate::commands::{ID_CANCEL_FILE_WORK, ID_NOTICE_HISTORY};
+use crate::commands::{ID_LIBRARY, ID_LIBRARY_CANCEL, ID_LIBRARY_FOLDER, ID_LIBRARY_OPEN, ID_LIBRARY_REFRESH, ID_LIBRARY_SEARCH};
 use crate::commands::{ID_PREVIEW_COPY, ID_PREVIEW_COPY_IMAGE, ID_PREVIEW_DOCX, ID_PREVIEW_PDF, ID_PREVIEW_PNG};
 use crate::sci::{self, Send};
 use crate::workspace::Workspace;
@@ -48,7 +50,7 @@ pub struct CommandState {
     pub can_undo: bool,
     pub can_redo: bool,
     pub has_path: bool,
-    /// The active tab is a whiteboard or a picture, so the editor's text is not what the user sees (see [`needs_text`]).
+    /// The active tab is a non-text page, so the hidden editor is not what the user sees (see [`needs_text`]).
     pub whiteboard: bool,
     /// The active page is a picture; Paste adds an image without touching the hidden editor.
     pub image: bool,
@@ -57,6 +59,9 @@ pub struct CommandState {
     /// The active tab can become a floating window.
     pub can_float: bool,
     pub markdown: bool,
+    pub library: bool,
+    /// An asynchronous, cancellable application file operation is active.
+    pub file_work: bool,
 }
 
 impl CommandState {
@@ -72,6 +77,8 @@ impl CommandState {
             docked: ws.dock_side().is_some() || ws.current_float().is_some(),
             can_float: ws.can_float(ws.active),
             markdown: !ws.is_page() && ws.preview_kind() == Some(crate::preview::Kind::Markdown),
+            library: ws.is_library(),
+            file_work: false,
         }
     }
 }
@@ -224,8 +231,38 @@ pub fn spec(id: usize) -> Option<&'static CommandSpec> {
 /// Is command `id` allowed to run now? Text commands never run on a whiteboard; otherwise commands without a spec are
 /// always allowed.
 pub fn is_enabled(id: usize, state: CommandState) -> bool {
+    if state.library && library_document_command(id) {
+        return false;
+    }
     let image_paste = id == ID_PASTE && state.image;
     (image_paste || !(state.whiteboard && needs_text(id))) && spec(id).is_none_or(|s| (s.enabled)(state))
+}
+
+/// Document-only commands outside the normal text-command ranges.
+pub fn library_document_command(id: usize) -> bool {
+    matches!(
+        id,
+        ID_SAVE
+            | ID_SAVEAS
+            | ID_SAVE_COPY
+            | ID_RELOAD
+            | ID_RECYCLE
+            | ID_PRINT
+            | ID_PRINT_NOW
+            | ID_ENCRYPT
+            | ID_DECRYPT
+            | crate::commands::ID_ENC_TOGGLE
+            | crate::commands::ID_RENAME
+            | ID_CLEAR_RO
+            | ID_COLUMN_MODE
+            | ID_TAB_CMP_CLIP
+            | ID_TAB_CMP_FILE
+            | ID_FAV_TOGGLE
+    )
+}
+
+fn library_page(state: CommandState) -> bool {
+    state.library
 }
 
 /// Every fixed command, in table order.

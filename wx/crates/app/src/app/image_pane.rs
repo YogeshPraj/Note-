@@ -91,6 +91,7 @@ impl App {
             return;
         }
         t.content = content;
+        EDITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if edited {
             t.dirty = true;
         }
@@ -162,7 +163,9 @@ impl App {
 
     /// Give the keyboard to what the active tab shows: its picture or board page, or the editor.
     pub(crate) fn focus_shown(&self) {
-        if self.ws.is_page() {
+        if self.ws.is_library() {
+            self.library.controls.query.set_focus();
+        } else if self.ws.is_page() {
             self.current_page().set_focus();
         } else {
             self.stc().set_focus();

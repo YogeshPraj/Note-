@@ -42,6 +42,7 @@ impl App {
     pub(crate) fn scene_changed(&mut self, tab: u64, s: String) {
         let Some(t) = self.ws.tabs.iter_mut().find(|t| t.id == tab) else { return };
         if t.content != s {
+            EDITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             // Pan/zoom and Excalidraw's own re-serialisation are not edits.
             let edited = !notepp_core::whiteboard::same_drawing(&t.content, &s);
             t.content = s;

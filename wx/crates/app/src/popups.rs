@@ -55,9 +55,16 @@ fn tip_of(app: &Shared) -> Rc<dyn Fn(usize) -> String> {
 
 /// Show `spec` at `at` (screen coordinates); choosing an item runs its command. Items that are also in the menu bar
 /// show its current state: Cut and Copy greyed without a selection, the current encoding or line ending ticked.
-fn show(app: &Shared, frame: &Frame, spec: MenuSpec, at: Point) {
+pub(crate) fn show(app: &Shared, frame: &Frame, spec: MenuSpec, at: Point) {
     let Some(list) = app.try_borrow().ok().map(|a| entries(&spec.tidy(), Some(&a.menubar), true)) else { return };
-    let handlers = Handlers { pick: pick_handler(app), nav: Rc::new(|_| {}), moved: Rc::new(|_| {}), closed: Rc::new(|| {}), tip: tip_of(app) };
+    let closed = app.clone();
+    let handlers = Handlers {
+        pick: pick_handler(app),
+        nav: Rc::new(|_| {}),
+        moved: Rc::new(|_| {}),
+        closed: Rc::new(move || crate::app::refocus_editor(&closed)),
+        tip: tip_of(app),
+    };
     crate::app::take_focus_for_menu(app);
     pm::show(frame, list, (at.x, at.y), true, handlers);
 }

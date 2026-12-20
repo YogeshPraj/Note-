@@ -13,41 +13,10 @@ use std::rc::Rc;
 
 use wxdragon::prelude::*;
 
+#[cfg(test)]
 use crate::geom::Rect;
 
-/// What kind of bar this is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Bar {
-    Tabs,
-    Tools,
-    Menus,
-    Status,
-}
-
-/// What kind of thing an item is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
-    Tab,
-    Button,
-    Menu,
-    Text,
-}
-
-/// One thing in a bar. `rect` is in the bar's client coordinates.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Item {
-    pub name: String,
-    pub role: Role,
-    pub rect: Rect,
-    pub selected: bool,
-    pub disabled: bool,
-}
-
-impl Item {
-    pub fn new(name: &str, role: Role, rect: Rect) -> Item {
-        Item { name: name.to_string(), role, rect, selected: false, disabled: false }
-    }
-}
+pub use notepp_ui_contract::accessibility::{Bar, Item, Role};
 
 /// The items a bar shows now. Cheap to clone; clones share them.
 #[derive(Debug, Clone, Default)]
@@ -198,6 +167,20 @@ pub fn focus_moved(panel: Panel, i: usize) {
     wxdragon::accessible::Accessible::notify_event(EVENT_OBJECT_FOCUS, &panel, wxdragon::accessible::AccObjectType::Client, crate::num::to_i32(i + 1));
     #[cfg(not(windows))]
     let _ = (panel, i, EVENT_OBJECT_FOCUS);
+}
+
+/// Announce an error notice without moving keyboard focus. The panel's label is the complete error text.
+pub fn announce_alert(panel: Panel, text: &str) {
+    #[cfg(windows)]
+    {
+        use wxdragon::accessible::{AccObjectType, AccRole, Accessible};
+        const EVENT_SYSTEM_ALERT: u32 = 0x0002;
+        panel.set_accessibility_role(AccRole::Alert);
+        Accessible::notify_event(EVENT_SYSTEM_ALERT, &panel, AccObjectType::Client, 0);
+        let _ = text;
+    }
+    #[cfg(not(windows))]
+    crate::native::announce_alert(&panel, text);
 }
 
 /// Name the bar and, on Windows, show its items to screen readers. `press` is told the index of the item pressed, and is

@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use crate::theme::WxFonts;
 use wxdragon::prelude::*;
 
 use super::model::{Control, Page, Row, Value};

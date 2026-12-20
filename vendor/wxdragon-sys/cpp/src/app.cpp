@@ -382,6 +382,13 @@ wxd_App_ProcessCallbacks()
     process_rust_callbacks();
 }
 
+void
+wxd_App_QueueCallbacks()
+{
+    if (wxTheApp)
+        wxTheApp->CallAfter([] { process_rust_callbacks(); });
+}
+
 // Implementation for wxd_free_int_array
 void
 wxd_free_int_array(int* ptr)

@@ -44,10 +44,11 @@ fn no_hard_coded_colours_or_fonts_outside_the_theme() {
     let mut files = Vec::new();
     sources(&kit, &mut files);
     sources(&app, &mut files);
+    sources(&kit.join("..").join("..").join("..").join("..").join("crates").join("ui-contract").join("src"), &mut files);
     let mut offenders = Vec::new();
     for f in files {
         let name = f.to_string_lossy().replace('\\', "/");
-        if name.ends_with("ui-kit/src/theme.rs") || name.contains("/native/") || name.ends_with("/num.rs") {
+        if name.ends_with("ui-kit/src/theme.rs") || name.ends_with("ui-contract/src/theme.rs") || name.contains("/native/") || name.ends_with("/num.rs") {
             continue;
         }
         let Ok(text) = fs::read_to_string(&f) else { continue };

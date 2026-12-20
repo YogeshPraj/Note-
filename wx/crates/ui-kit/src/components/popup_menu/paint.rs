@@ -1,5 +1,6 @@
 //! Drawing the popup menu from the theme tokens.
 
+use crate::theme::WxFonts;
 use wxdragon::dc::{AutoBufferedPaintDC, DeviceContext};
 use wxdragon::prelude::Panel;
 

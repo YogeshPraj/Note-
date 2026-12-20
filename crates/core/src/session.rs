@@ -128,7 +128,7 @@ static STANDALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 
 /// The ticket of the last snapshot written, held while writing: session writes come from the autosave's worker thread
 /// and from closing the window, and must go one at a time, never an older snapshot over a newer one.
-static WRITTEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+static WRITTEN: std::sync::Mutex<std::collections::BTreeMap<PathBuf, u64>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 static NEXT_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// A number for a snapshot about to be taken; later snapshots get larger ones.
@@ -163,118 +163,11 @@ pub fn session_path() -> PathBuf {
 
 mod format;
 use format::*;
-
-/// The first time the app starts after earlier builds kept their files in `notepp-native`,
-/// bring the preferences and right-click menu over to the shared folder.
-pub fn migrate_legacy_native() {
-    let legacy = app_data().join("notepp-native");
-    let dir = config_dir();
-    let marker = dir.join(".native-imported");
-    if !legacy.is_dir() || marker.exists() {
-        return;
-    }
-    let _ = std::fs::create_dir_all(&dir);
-    let menu = legacy.join("contextmenu.txt");
-    if menu.is_file() && !dir.join("contextmenu.txt").exists() {
-        let _ = std::fs::copy(&menu, dir.join("contextmenu.txt"));
-    }
-    let has_own = std::fs::read_to_string(super::settings::settings_path())
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .is_some_and(|v| v.get("font").is_some());
-    if !has_own
-        && let Some(old) = std::fs::read_to_string(legacy.join("settings.json")).ok().and_then(|t| serde_json::from_str::<super::settings::Settings>(&t).ok())
-    {
-        let _ = old.save();
-    }
-    let _ = std::fs::write(&marker, "");
-}
-
-impl Session {
-    pub fn load(path: &std::path::Path) -> Option<Session> {
-        let root: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-        let mut tabs = Vec::new();
-        let mut kept = Vec::new();
-        let mut active = 0;
-        for v in root.get("tabs")?.as_array()? {
-            if let Some(t) = tab_from_json(v) {
-                if v["active"].as_bool() == Some(true) {
-                    active = tabs.len();
-                }
-                tabs.push(t);
-            } else {
-                kept.push(v.clone());
-            }
-        }
-        let ex = root.get("native").and_then(|n| serde_json::from_value::<Extras>(n.clone()).ok()).unwrap_or_else(extras_from_settings);
-        Some(Session {
-            tabs,
-            active,
-            wrap: ex.wrap,
-            dark: ex.dark,
-            minimap: ex.minimap,
-            recent: ex.recent,
-            favourites: ex.favourites,
-            workspace: ex.workspace,
-            tree_hidden: ex.tree_hidden,
-            search_engine: ex.search_engine,
-            symbols: ex.symbols,
-            date_format: ex.date_format,
-            kept,
-            dock: ex.dock,
-            floats: ex.floats,
-            window: ex.window,
-        })
-    }
-
-    /// Write the snapshot that got `ticket` ([`ticket`]), unless a newer one has been written already. Safe to call from
-    /// several threads: writes go one at a time.
-    ///
-    /// # Errors
-    /// The I/O error of the write.
-    pub fn save_in_order(&self, path: &std::path::Path, ticket: u64) -> std::io::Result<()> {
-        let mut written = WRITTEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if ticket <= *written {
-            return Ok(());
-        }
-        self.save(path)?;
-        *written = ticket;
-        Ok(())
-    }
-
-    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let mut tabs: Vec<_> = self.tabs.iter().enumerate().map(|(i, t)| tab_to_json(i, t, i == self.active)).collect();
-        for v in &self.kept {
-            let mut v = v.clone();
-            v["id"] = (tabs.len() + 1).into();
-            v["active"] = false.into();
-            tabs.push(v);
-        }
-        let extras = Extras {
-            wrap: self.wrap,
-            dark: self.dark,
-            minimap: self.minimap,
-            recent: self.recent.clone(),
-            favourites: self.favourites.clone(),
-            workspace: self.workspace.clone(),
-            tree_hidden: self.tree_hidden,
-            search_engine: self.search_engine,
-            symbols: self.symbols,
-            date_format: self.date_format.clone(),
-            dock: self.dock,
-            floats: self.floats.clone(),
-            window: self.window,
-        };
-        let root = serde_json::json!({ "tabs": tabs, "native": extras });
-        // Write-then-rename so a crash mid-write can't leave a truncated session.
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_string(&root).map_err(std::io::Error::other)?)?;
-        std::fs::rename(&tmp, path)
-    }
-}
+mod migration;
+mod storage;
+pub use migration::migrate_legacy_native;
+pub mod capture;
+pub mod writer;
 
 #[cfg(test)]
 mod tests;

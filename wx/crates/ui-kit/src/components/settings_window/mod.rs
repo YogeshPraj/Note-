@@ -16,6 +16,7 @@ mod page;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use crate::theme::WxFonts;
 use wxdragon::prelude::Dialog as WxDialog;
 use wxdragon::prelude::*;
 

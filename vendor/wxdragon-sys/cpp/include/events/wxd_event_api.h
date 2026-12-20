@@ -29,6 +29,10 @@ wxd_EvtHandler_Unbind(wxd_EvtHandler_t* handler, size_t token);
 WXD_EXPORTED size_t
 wxd_EvtHandler_UnbindAll(wxd_EvtHandler_t* handler);
 
+// Drop UI callbacks recursively while retaining DESTROY-based handle invalidation.
+WXD_EXPORTED void
+wxd_Window_Quiesce(wxd_Window_t* window);
+
 WXD_EXPORTED int
 wxd_Event_GetId(wxd_Event_t* event);
 WXD_EXPORTED wxd_Window_t*

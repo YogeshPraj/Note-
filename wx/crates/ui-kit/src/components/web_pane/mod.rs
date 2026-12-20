@@ -39,6 +39,7 @@ struct State {
     given: Vec<&'static str>,
     /// The application just asked for an address: the next navigation is that one.
     asked: bool,
+    closed: bool,
 }
 
 impl std::fmt::Debug for WebPane {
@@ -113,6 +114,9 @@ impl WebPane {
 
     /// The page can be scripted now: run what was waiting, in order.
     pub fn mark_ready(&self) {
+        if self.st.borrow().closed || !self.view.is_valid() {
+            return;
+        }
         let waiting = self.st.borrow_mut().queue.mark_ready();
         for js in waiting {
             let _ = self.view.run_script(&js);
@@ -121,6 +125,9 @@ impl WebPane {
 
     /// Run `js` in the page, or keep it until the page is ready.
     pub fn eval(&self, js: &str) {
+        if self.st.borrow().closed || !self.view.is_valid() {
+            return;
+        }
         let now = self.st.borrow_mut().queue.submit(js.to_string());
         if let Some(js) = now {
             let _ = self.view.run_script(&js);
@@ -157,6 +164,17 @@ impl WebPane {
     /// Forget which theme the page was told, so the next [`WebPane::sync_dark`] says it must be sent again.
     pub fn forget_dark(&self) {
         self.st.borrow_mut().dark = None;
+    }
+
+    /// Stop navigation and bridge callbacks before the native page or its owner starts destruction.
+    pub fn shutdown(&self) {
+        if std::mem::replace(&mut self.st.borrow_mut().closed, true) || !self.view.is_valid() {
+            return;
+        }
+        self.st.borrow_mut().queue.reset();
+        self.view.remove_script_message_handler("ipc");
+        self.view.stop();
+        crate::native::quiesce(&self.view);
     }
 }
 

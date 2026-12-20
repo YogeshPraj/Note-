@@ -69,6 +69,14 @@ wxd_Window_ToDIPSize(wxd_Window_t* window, wxd_Size size);
 WXD_EXPORTED wxd_Point
 wxd_Window_ToDIPPoint(wxd_Window_t* window, wxd_Point pt);
 
+// Physical-pixel scale for this window; 0 means no active Rust event dispatch.
+WXD_EXPORTED double
+wxd_Window_UiScale(wxd_Window_t* window);
+WXD_EXPORTED double
+wxd_Event_UiScale(void);
+WXD_EXPORTED void
+wxd_Window_ShowWithoutActivating(wxd_Window_t* window);
+
 // Declarations for functions that were previously in wxdragon.h directly
 WXD_EXPORTED void
 wxd_Window_Show(wxd_Window_t* self, bool show);

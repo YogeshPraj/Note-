@@ -82,7 +82,7 @@ impl<S: Send> Workspace<S> {
         self.open_image(title, None, content, true)
     }
 
-    fn open_page(&mut self, kind: TabKind, title: String, path: Option<PathBuf>, content: String, dirty: bool) -> usize {
+    pub(super) fn open_page(&mut self, kind: TabKind, title: String, path: Option<PathBuf>, content: String, dirty: bool) -> usize {
         self.leave_float();
         self.leave_dock();
         self.remember_view();

@@ -87,6 +87,35 @@ struct PairHash {
     }
 };
 
+static thread_local double active_ui_scale = 0.0;
+
+extern "C" double
+wxd_Window_UiScale(wxd_Window_t* raw)
+{
+#ifdef __WXMSW__
+    auto* window = reinterpret_cast<wxWindow*>(raw);
+    return window ? window->GetDPIScaleFactor() : 1.0;
+#else
+    // GTK and Cocoa draw in logical pixels; their backing-store scale is not a layout multiplier.
+    (void)raw;
+    return 1.0;
+#endif
+}
+
+extern "C" double
+wxd_Event_UiScale(void)
+{ return active_ui_scale; }
+
+class UiScaleScope {
+public:
+    explicit UiScaleScope(wxWindow* window) : previous(active_ui_scale)
+    { active_ui_scale = window ? wxd_Window_UiScale(reinterpret_cast<wxd_Window_t*>(window)) : previous; }
+    ~UiScaleScope()
+    { active_ui_scale = previous; }
+private:
+    double previous;
+};
+
 // Structure to hold the Rust closure information
 struct RustClosureInfo {
     void* closure_ptr = nullptr;
@@ -487,6 +516,8 @@ WxdEventHandler::RunClosures(const std::vector<RustClosureInfo>& snapshot, wxEve
 void
 WxdEventHandler::DispatchEvent(wxEvent& event)
 {
+    auto* window = wxDynamicCast(event.GetEventObject(), wxWindow);
+    UiScaleScope scale_scope(window ? window : wxDynamicCast(ownerHandler, wxWindow));
     wxEventType eventType = event.GetEventType();
     wxd_Id id = event.GetId(); // Get the widget ID from the event
 
@@ -876,6 +907,31 @@ wxd_EvtHandler_UnbindAll(wxd_EvtHandler_t* handler)
     }
 
     return clientData->handler->UnbindAll();
+}
+
+extern "C" void
+wxd_Window_Quiesce(wxd_Window_t* raw)
+{
+    auto* window = reinterpret_cast<wxWindow*>(raw);
+    if (!window)
+        return;
+    std::vector<wxWindow*> children;
+    for (auto* child : window->GetChildren())
+        children.push_back(child);
+    for (auto* child : children)
+        wxd_Window_Quiesce(reinterpret_cast<wxd_Window_t*>(child));
+
+    auto* data = dynamic_cast<WxdHandlerClientData*>(window->GetClientObject());
+    if (!data || !data->handler)
+        return;
+    auto* handler = data->handler;
+    std::vector<size_t> tokens;
+    for (const auto& entry : handler->tokenMap) {
+        if (std::get<0>(entry.second) != wxEVT_DESTROY)
+            tokens.push_back(entry.first);
+    }
+    for (const auto token : tokens)
+        handler->UnbindClosure(token);
 }
 
 // --- Event Accessors (Unchanged) ---

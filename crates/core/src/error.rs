@@ -89,6 +89,8 @@ pub enum Error {
     FirstLineHidden,
     #[error("Save {0} first: unsaved changes to a protected file can only be kept while encryption is unlocked")]
     UnsavedProtected(String),
+    #[error("Cannot preserve \"{tab}\" for recovery: {reason}")]
+    Recovery { tab: String, reason: String },
     #[error("Cancelled")]
     Cancelled,
     #[error("The file has no \"light\" or \"dark\" colours")]

@@ -21,6 +21,10 @@ pub use messages::*;
 /// Everything else in this crate is written against the trait.
 pub trait Send {
     fn send(&self, msg: u32, w: usize, l: isize) -> isize;
+    /// Native per-view layout scale, when the host supports it.
+    fn ui_percent(&self) -> Option<isize> {
+        None
+    }
 }
 
 pub fn rgb(r: u8, g: u8, b: u8) -> isize {

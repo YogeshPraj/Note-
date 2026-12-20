@@ -1,6 +1,272 @@
 # Architecture audit (Phase 0)
 
-## Current status (2026-11-03, `main` after v2.0.5) — read this first
+## Common presentation abstraction on main
+
+The shared contract and wx adapter layer is implemented, not just a progress-dialog checkpoint. See
+[Replaceable presentation adapters](architecture.md#replaceable-presentation-adapters) for the contract/consumer map.
+The std-only crate owns shared presentation models, tokens, events, layout and capability contracts; the wx kit owns
+native resources, rendering and lifecycle. Real Library, workspace picker, window-title and exit flows use that boundary.
+
+Contract tests run without wx. Regression coverage includes explicit owner metrics, deferred dialog completion,
+invalid file filters, detached native owners and native failure versus cancellation. Architecture checks reject
+toolkit imports/dependencies in the contract, including build/dev dependencies; design-token checks scan it too.
+Windows/GNU validation passes: `STRICT=1 bash scripts/check-all.sh` and `cargo build --locked -p notepp-wx`
+from `wx`. The negative source-boundary probe also fails as intended and is removed after checking.
+
+The optional `ui-gpui` workspace supplies the shared presentation adapter: controls, forms/settings, chrome,
+menus, quick pick, progress, owner-modal pickers and window capability services, plus a runnable gallery.
+Focused regressions cover real Kit events, selection versus activation, disabled controls and keyboard focus,
+model validation, callback re-entry, guarded close, progress cancellation, picker filters/overwrite confirmation,
+and exactly-once completion after owner destruction. File-picker tests verify that choosing a save destination
+does not modify the existing file. Platform limits are listed in [the adapter guide](../ui-gpui/README.md).
+
+Windows/GNU validation passes `STRICT=1 bash scripts/check-all.sh`, all 43 adapter regressions plus the catalog
+rendering smoke test, and `cargo build --locked --example gallery`. The gate now runs that catalog test.
+Isolated native API signatures/features also type-check against genuine Apple ARM64 and Linux x86-64 targets;
+those checks are not complete GPUI builds or native linking/runtime acceptance.
+
+This is not an application cutover or native acceptance claim. The earlier component gallery was launched for
+review, but it is not the application. macOS/Linux builds, native IME/DPI/accessibility acceptance and shipping
+backend selection remain separate work. The shipping wx application is unchanged by the adapter.
+No GPUI development-worktree merge or release.
+
+## Additive GPUI application on main
+
+`ui-gpui/app` now builds the actual `notepp-gpui` executable, separate from `gallery`. It composes the shared
+adapter with real document tabs, the licensed extracted Rust model/input/canvas, undo/redo, registry menus and
+shortcuts, safe file operations, close guards, inline find/replace, text tools, preferences and Personal Library.
+Its isolated review profile never loads or writes the shipping wx profile.
+
+Focused regressions exercise actual native test input and command routing, save completion after tab switching,
+dirty recovery savepoints, cancellation of unsaved exit, mixed-EOL find/replace and undo, CRLF-boundary history,
+encoding/conflict/cancellation-safe storage and Library controls. The strict gate includes application
+format/Clippy/tests, a real executable build, and the application dependency/file-size architecture checks.
+
+Before the approved webview slice, Windows/GNU validation passed `STRICT=1 bash scripts/check-all.sh`, including all 53 application tests
+and `cargo build --locked -p notepp-gpui`. The actual executable was launched in the background for review with
+foreground unchanged; its document tab, command chrome and isolated recovery/preferences are live. This is
+runtime startup evidence, not completed native editing, visual, IME, DPI or accessibility acceptance.
+
+The resumed dependency-free slice implements persistent toolbar/tab/status visibility and active-document
+window titles through the existing adapter. Hidden bars retain state, cannot be keyboard targets and request
+editor focus when hidden while focused. Recovery warnings override hidden status. Regressions check rendered
+controls, retained shortcuts, preference persistence, hidden-bar focus handoff, path/dirty/save/undo titles and
+auxiliary-page titles. The full strict gate and native executable build pass after this slice; native visual
+acceptance is not claimed, and no new webview dependency was added without owner approval.
+
+The owner subsequently approved Wry 0.58.2. The application now hosts retained Markdown/HTML/Mermaid/JSON live
+preview beside the real editor. Named resource reads are asynchronous, bounded to 16 MiB and eight concurrent
+requests; trusted-page IPC validates current document/revision and activity. JSON changes respect read-only
+state, composition boundaries and undo. Background JSON node navigation rejects late results.
+Native children hide for overlays/dialogs/busy or inactive documents; browser data stays isolated, raw HTML
+cannot execute scripts, and remote image requests require a preference. Failed libraries can retry on Refresh.
+Focused regressions cover origin/path/write rejection, resource admission/size, stale/inactive envelopes,
+switched-document messages, undo, read-only/non-JSON refusal and late node-navigation completion.
+The inactive-desktop Windows probe passes actual Markdown, Mermaid SVG, highlighting and JSON-editor DOM checks,
+exits normally and removes disposable browser data. This is native runtime evidence, not visual acceptance.
+After this slice, `STRICT=1 bash scripts/check-all.sh` passes, including all 63 GPUI application tests,
+adapter/catalog tests, the native application build, retained web regressions and architecture checks.
+
+This is an incomplete application migration, not full parity. Original-feature restoration is under integration
+across advanced editing, document protection/lifecycle, search, preview export/copy, image/whiteboard hosting,
+dock/float/workspace, preferences, services and native startup/capture. The original menu tree and toolbar are
+being restored through the shared adapter rather than a second set of controls.
+Separate GPUI packaging scripts and resource validation have standalone tests and dry-run evidence; this does
+not establish a release build, installed-package acceptance or signing. The integrated restoration still needs
+its strict gate and feature verification. macOS/Linux builds and clipboard publication, plus native
+IME/DPI/accessibility acceptance, remain outstanding. Automated Windows tests cannot establish them.
+
+The subsequent Windows review reproduced a retained pending-frame request after the worker consumed a wake
+while the window was hidden/backgrounded. The same-version licensed Windows backend now re-arms the wake on
+every request while still coalescing frames. Five portable tests run against the actual extracted backend
+request module; the new regression fails with the previous code. Startup bounds now reserve native-frame
+space inside the display's logical work area, with small/offset-display regression coverage.
+The full strict gate passed after that startup repair, before feature restoration, including 64 application tests and the five backend-request
+regressions. The rebuilt editor opens on the current desktop with live command/tab accessibility before any
+foreground-key workaround; subsequent native input updates the dirty title and enables Undo. This verifies
+the reported startup/input recovery, not complete visual/IME/mixed-DPI acceptance.
+
+At the first integrated feature-restoration checkpoint, all **370 application/model/storage tests pass**.
+The 150,000-line Column Insert regression now completes apply, verification, undo and redo in **0.56 seconds**
+in an isolated Windows/GNU debug run: its previous stall came from rescanning document length per insertion,
+not fixture construction. This is measured regression evidence, not a hardware-independent timing guarantee.
+After the final palette and probe integration, **all 372 application/model/storage tests pass** and
+`STRICT=1 bash scripts/check-all.sh` passes through Git Bash: every workspace's format/Clippy/tests, the
+catalog, actual GPUI executable build, retained web regressions and architecture checks.
+The expanded native GPUI/Wry probe also passes on an inactive Win32 desktop with disposable browser data:
+Markdown/Mermaid/highlighting/JSON DOM, whole-document decoded PNG, DOCX with an embedded diagram, native
+`PrintToPdf` completion and diagram PNG success/error paths. The probe exits normally and cleans its profile.
+
+This is not full native feature acceptance. Print-dialog/clipboard interactions, protected-content confirmation,
+application-level capture cancellation/revision binding, actual media float ownership and Compare rendering,
+IME/DPI/accessibility and macOS/Linux builds/native services remain unverified. RTL/LTR still requires toolkit
+paragraph-direction and bidi-aware caret/hit mapping. No full parity, merge, release or shipping-backend switch
+is approved by the automated or isolated probe results.
+
+### Extensive GPUI Kit component adoption
+
+Preferences now compose native Kit Settings/SettingsState, SettingPage/Group/Item and SettingField rather
+than a parallel sidebar/body layout. Live inputs and typed validation/vetoes remain; native search preserves
+accepted values, and a separate state observer survives page replacements. Nested titles retain their parent
+path. Sidebar navigation focuses rows and Enter activates them. Empty sections remain navigable.
+StatusBar now supplies status layout/theme tokens; PopupMenu uses native scrolling. Tabs, forms, dialogs,
+progress and ordinary controls already use Kit components. The owner-local menu/mnemonic/swatch bridge
+remains because global AppMenuBar models do not directly preserve independent main/float menu ownership.
+
+All 12 focused chrome and seven form/settings regressions pass, including real native-settings search without
+resetting accepted values and page replacement/navigation. All-target Clippy passes with warnings denied.
+The subsequent full `STRICT=1 bash scripts/check-all.sh` run passes format/Clippy/tests in every workspace,
+all 372 application/model/storage tests, the catalog, retained web regressions and architecture checks.
+Its only failure is replacing `ui-gpui/target/debug/notepp-gpui.exe`: Windows reports access denied while the
+earlier review process (PID 26568) holds it open. Shutdown approval was unavailable, so that process remains
+untouched and the default executable still contains the older build. Final executable replacement/gate
+completion requires closing that process with approval and rerunning the gate.
+After the previous process exited, the strict gate passed and the updated executable launched. The desktop
+inventory associated its window with the installed application's path; the captured window and owner-provided
+screenshot instead show the GPUI-only isolated-profile status from `application/preferences.rs`.
+Inventory branding alone is therefore not reliable evidence that the review window belongs to the shipping app.
+These interaction tests do not establish native settings/menu visual, IME, DPI or accessibility acceptance.
+The previously reported invisible current-desktop review launch is not claimed fixed by component adoption.
+
+The subsequent Unslop toolbar pass uses native Kit Toolbar, bounded 28-pixel controls/16-pixel icons, short
+separators, theme typography and contextual Markdown formatting. Focused tests measure a single-row toolbar
+below 40 pixels, retain measured dropdown dispatch, and check plain-text/Markdown/plain-text transitions.
+Native comparison of this toolbar pass requires rebuilding and restarting the active review process with approval.
+The first toolbar strict run passed all workspace format/Clippy/tests, including 373 application/model/storage
+tests, adapter/catalog, retained web regressions and architecture, but executable replacement failed with
+Windows access denied. Closing/reopening review PID 4684 was requested; approval was unavailable, so it was
+left untouched. After that process exited, the full strict gate passed, including actual executable replacement.
+The updated app opened on the current desktop; its native screenshot shows the compact toolbar without
+Markdown formatting controls on plain text and the "Ready, GPUI application: isolated profile" status.
+This verifies startup and the top-chrome comparison, not full editing/IME/mixed-DPI/accessibility acceptance.
+
+### Application-wide UX polish
+
+The same Unslop direction now covers shared forms, preferences (including colours, shortcut mapping and
+context menus), all five search modes, palettes, shared lists, file/font pickers, progress and workbench
+panes. Library inherits the shared controls/list improvements; retained media/preview hosts receive separate
+padded error rows without replacing their engines. No dependency, data model or shipping-backend change.
+
+Focused geometry checks cover slightly offset form labels/inputs and enclosing group rectangles, search
+widths of 320/480/1024 logical pixels with a half-viewport panel cap, and a 320-pixel palette/side pane.
+Integration exposed application Escape bindings consuming local dismissal; scoped key contexts now preserve
+picker navigation and search Escape. Existing validation, undo, focus and committed-progress guards remain tested.
+The first strict gate passed all tests (375 application/model/storage cases), executable build, retained web
+regressions and architecture, but found one redundant-closure Clippy error in form layout; it was corrected.
+The final `STRICT=1 bash scripts/check-all.sh` rerun passes in full: all workspace formatting, warning-denied
+Clippy, tests (375 application/model/storage cases), catalog, actual executable build, retained web regressions
+and architecture checks. The added test and preview presentation also remain within function/file size limits.
+
+The earlier review process has exited. Current-desktop inventory exposes no Note++ window, and this pass
+does not launch into or manipulate the user's desktop. Native all-surface visual, IME, mixed-DPI and
+assistive-technology acceptance remains outstanding; automated geometry is not a substitute.
+
+### DesignPilot task-layout follow-up
+
+The installed rules are applied locally to concrete remaining layout issues, retaining the existing
+paper-and-ink/editor direction, Kit controls, theme tokens and command routes. Short settings values no
+longer occupy full-width vertical rows; related search fields share space and rare options use a semantic
+disclosure; Library gives notes priority over folders and stacks its panes in a narrow content container.
+Advanced search options remain effective when collapsed, with an active count rather than hidden state.
+The trade-offs and exact responsive behaviour are recorded in `docs/ux.md`.
+
+Focused checks cover settings at 640/1100 pixels; paired search fields at 320/480/640/1024 pixels;
+advanced option disclosure, retention and active count; and Library bounds, proportions, filter wrapping
+and unchanged rows at 320/480/640/1024 pixels. All 378 application/model/storage tests and eight shared
+form/settings tests pass, as does warning-denied GPUI workspace/all-target Clippy.
+The final `STRICT=1 bash scripts/check-all.sh` passes in full: all workspace formatting, warning-denied
+Clippy and tests, catalog, actual GPUI executable build, retained web regressions and architecture checks.
+
+No separate-desktop UI control is exposed by the available Computer Use API. This follow-up does not
+launch into or manipulate the user's desktop; no new native screenshots were inspected. Native visual,
+IME, mixed-DPI and assistive-technology acceptance is still required, not implied by the geometry tests.
+
+### Whiteboard menu-layering correction
+
+The reported blank/flickering whiteboard during menu navigation came from the owner-menu overlay flag:
+it hid the entire native child surface for every menu opening. Menus now opt into the existing GPUI Fast
+native popup layer and report native-content occlusion only for the in-window fallback. The underlying
+whiteboard, picture editor and preview are not reloaded, snapshotted or mutated by this change.
+Unsupported popup hosts and Kit's disabled-beyond-window preference retain the existing safe occlusion;
+dialog and document-operation guards remain separate.
+
+The 14 chrome/progress tests pass. New cases simulate native popup hosting, repeatedly switch menu
+headings, verify menu bounds extend beyond the owner viewport without requesting child-surface hiding,
+and activate a nested command once. They also cover unavailable/disabled native hosting and fallback
+dismissal restoring visibility. Warning-denied GPUI all-target Clippy and architecture checks pass.
+The final `STRICT=1 bash scripts/check-all.sh` passes in full, including all workspace formatting,
+warning-denied Clippy and tests, catalog, rebuilt GPUI executable, retained web regressions and architecture.
+Native WebView/menu visual and keyboard acceptance is not established by the simulated popup-host tests;
+the corrected build still requires interactive review.
+
+### Native media input dismisses application menus
+
+The native popup layering fix exposed a second boundary: browser-child pointer presses never reach
+GPUI's outside-click listener. The retained whiteboard/image bridge already reports each press through
+its validated page binding, but the application's media-focus branch ignored it. That branch now dismisses
+the menu belonging to the source host window, including floating-window menus. Native-input dismissal
+does not restore the menu's old GPUI focus or consume the browser interaction; ordinary keyboard/menu
+activation retains its existing focus restoration. Dismissal is idempotent and uses the existing close event.
+
+Focused regressions pass for native popup/submenu dismissal, no command dispatch, focus retention and
+the actual application media-event route preserving active media, scene content and dirty state. The final
+strict run passes all tests (379 application/model/storage and 15 chrome/progress), formatting, warning-denied
+Clippy, catalog, retained web regressions and architecture. Its only failure is executable replacement:
+Windows denies removal of the executable held by the still-running review process. That process and its
+unsaved work are left untouched; the source fix is not yet in its running image. Rebuilding after the review
+app closes remained required. After that process closed, the standalone application build succeeded and the
+corrected executable was launched for the owner's current-desktop review; its restored whiteboard and app
+chrome were observable. Native menu-dismissal interaction and keyboard acceptance remain separate from
+these simulated event tests and startup verification.
+
+## Main reliability follow-up (2.4.5 baseline) - read this first
+
+This follow-up concerns the original core/wx application on main, not the separate GPUI development branch.
+The historical restructuring results below are not evidence that every synchronous path or native acceptance
+criterion is complete. In particular, "Long work on the UI thread fixed" described the paths known in that audit.
+
+| Finding | Implementation and evidence | Remaining acceptance (not missing implementation) |
+|---|---|---|
+| MAIN-01 | Capture/encryption errors propagate with the tab title; no writable partial snapshot or plaintext fallback. Portable encryption-failure injection preserves the previous session. Native unsafe-close warning, Cancel, preserved checkpoint and restored editability pass using the recovery-budget failure path. | A native cryptographic-provider fault was not injected; the native budget test is not claimed as that exact injection. |
+| MAIN-02 | Missing/read/format/version errors are distinct; previous valid generation, unique damaged-primary preservation and explicit backup choice. Native malformed-primary/backup-choice and sharing-denied startup/checkpoint-preservation tests pass. Unknown, declined, missing and malformed entries have portable retention regressions. | Additional platform/ACL/full-disk integration is not claimed by the sharing-denial test. |
+| MAIN-03 | Forced normal-close process exit removed. Owned producers stop/join before document release, page/callback detachment, floating/tray destruction and main-frame destruction. Close-borrow retries coalesce and preserve forced intent. Sixty final-build isolated runs across text, preview, image, whiteboard, docked and floating combinations return through actual wx cleanup with valid final recovery. | macOS/Linux native lifetime acceptance. The old null-pointer crash was intermittent; its precise historical instruction is not retrospectively identified. |
+| MAIN-04 | Versioned staged requests, visible publication error/Retry, retained failed reads, malformed quarantine and in-process acknowledgment deduplication. Portable create/write/rename/read/ack failures and native two-process Unicode/spaced-path hand-off pass. | Crash-after-processing-before-ack remains an explicit at-least-once boundary, not an exactly-once guarantee. |
+| MAIN-05 | Owned save/read jobs keep encoding checks, conversion, encryption, metadata and IO off the UI thread; modal progress preserves adoption identity. Tests cover pre-commit cancel, post-commit success, conversion failure, lossy refusal and failed adoption. | Instrumented slow-storage/large-image/protected-save native responsiveness and focus/adoption acceptance. Necessary editor capture/adoption remains synchronous. |
+| MAIN-06 | One capture or writer, no queued full snapshots; one complete buffer per UI turn; 8 MiB per-buffer/64 MiB aggregate admission. Posted UI clocks fix reproduced timer starvation under continuous input. Final native eight-tab sustained-edit test: 7.188 ms maximum capture slice, 63 ms message response and recent persisted edits. Main-process peak commit 535.3 MiB (startup peak 306.5 MiB). | Payload caps are not a process working-set cap or universal frame-time guarantee. Slow-storage memory/latency stress beyond portable writer tests remains separate. |
+| MAIN-07 | Owned errors retain their cause and persistent status. Native exclusive-file-lock failure, automatic retries, identical-notice throttling, unchanged previous checkpoint, success clearing and eventual edited recovery all pass without modal prompts or focus theft. | Actual screen-reader announcement: MAIN-10. |
+| MAIN-08 | Required migration errors propagate; the marker follows successful writes. Portable copy/read/read-only-settings failures remain retryable. Native isolated legacy-profile launch imports absent preferences and context menu while preserving configured preferences. | No additional implementation pending; non-Windows profile-location integration remains platform acceptance. |
+| MAIN-09 | Toast owner hooks reposition/hide/clear and preserve the status inset; owner-scaled reflow handles DPI changes. Native move/resize/minimize/restore, focus retention, notification history and close tests pass. | Active-shell tray interaction and physical monitor movement are not exercised by the inactive-desktop harness. |
+| MAIN-10 | Full error label, Windows MSAA, GTK ATK and Cocoa native announcements, plus rebindable notification history (last 50). Native Windows error focus retention and registry-opened history pass. | A real screen reader must verify one audible announcement; accessibility APIs/tree presence are not a substitute. GTK/Cocoa builds and announcements need their native systems. |
+| MAIN-11 | PerMonitorV2 with fallback is paired with owner-scoped metrics, wx native rescaling, per-view margin refresh and toast reflow. Model tests cover independent 100%/150%/200% views, including changes while other views retain their scale. | Physical 100%/150%/200% crispness, hit testing, popup/caret/IME placement and dialogs. This machine exposes two 100% monitors; no display configuration was changed. |
+
+All listed code changes are implemented; the acceptance column is deliberately not represented as fully accepted.
+Isolated native tests create an inactive Win32 desktop and disposable profiles, never switch the user's desktop or
+touch the real profile. No monitor configuration, commit, push, release or merge is part of this verification.
+
+Automated validation on Windows/GNU: `STRICT=1 bash scripts/check-all.sh` with an isolated Chrome test browser, and
+`cargo build --locked` in `wx`. The gate covers both workspaces' format/strict Clippy/tests, 571 core tests,
+59 app tests (one existing ignored), 117 kit tests, design-token checks, retained whiteboard/picture/preview
+regressions and architecture guards. Native acceptance in the table above is separate from these checks.
+
+Reproducible Windows native checks after building:
+
+```
+python scripts\native-acceptance.py --cycles 60 --capture
+python scripts\native-reliability.py
+```
+
+The second command covers hand-off, damaged/denied recovery startup, unsafe-close cancellation, legacy migration,
+write failure/retry/recovery, toast placement/minimize/focus and notification history. Both clean their generated
+profiles on success and retain failed evidence; neither force-terminates a process. A development stress run exposed
+an immediate-repost retry livelock; the corrected delayed retry passed the final sixty-cycle run. The native memory
+figure includes the main application's editor/JSON/runtime overhead, excludes child processes, and is not the 64 MiB
+recovery-payload budget.
+
+Remaining acceptance needs real readers, mixed-scale hardware, native macOS/Linux runners, and instrumented IO or
+provider-failure fixtures. Signing/release limitations in the historical security notes require separate owner assets
+and approval; they are not silently converted into code fixes.
+
+## Historical status (2026-11-03, `main` after v2.0.5)
 
 The sections below are the historical audit. Measured today:
 
@@ -165,6 +431,7 @@ Each of these is global because its owner cannot hold it: a C callback with no u
 | `KEYS`, `HOOK`, `CLICKS`, `MOUSE_HOOK`, `EATEN` | `ui-kit/native/windows.rs` | Win32 hook procedures are plain C functions with no user-data pointer. |
 | `HUB` (theme and subscribers) | `ui-kit/theme.rs` | One theme per process; every component reads it while painting. |
 | `QUEUE`, `TIMER` | `ui-kit/defer.rs` | Work run after the current event; callers have no shared owner. |
+| `CALLBACKS`, `NEXT` | `ui-kit/clock.rs` | UI-only callbacks keyed by monotonic ids; worker wake-ups carry no UI objects. Owned clocks unregister and join before native destruction. |
 | `CURRENT` | `ui-kit/popup_menu` | The one open popup; the keyboard and mouse hooks route to it. |
 | `EDIT_HOOK`, `PROBLEM_SINK` | `ui-kit/form` | Form callbacks are plain `fn` pointers; the hook is handed to the next form and taken when it is built. The sink is set once at start. |
 | `ARENA`, `OVERRIDES` | `app/menus.rs` | Native menu ids refer to entries for the frame's life; menus are rebuilt from many places. |
@@ -227,9 +494,12 @@ Known limits, on purpose:
 
 The release key: `examples/update_key.rs` makes it. The private half is the `UPDATE_SIGNING_KEY` repository secret; the release build fails if it is missing or is not the key built into the app. Losing it means installed copies accept no more updates; changing it needs a release signed by the old key that carries the new public key.
 
-## Open: crash on closing, worked around (2026-11-05)
+## Historical: crash on closing workaround (2026-11-05)
 
 Closing the main window crashed twice in about 30 hidden-desktop runs, in the main process, a call through a null pointer, after sessions that used whiteboard pages. It would not come back under gdb or in repeated runs of the same sequence, so the cause is not known; a shutdown race with a web page is a guess. Since 2.0.9 the program calls `process::exit` once the session is written (`app/timers.rs`), so that teardown does not run. That hides the crash, it does not explain it: if a crash is reported while a window or page is closing with the program still running, look here first.
+
+That paragraph records the historical workaround, not current behavior. MAIN-03 above removes it with explicit
+teardown and repeated native evidence; it does not claim retrospective proof of the old null-pointer instruction.
 
 ## MCP server: what it exposes (2026-11-06)
 

@@ -6,30 +6,7 @@ use wxdragon::prelude::*;
 
 pub use super::geom::{Rect, Rgb, mix};
 
-/// Light or dark scheme as the painters use it: the theme's colours, with the editor's own so the active tab can
-/// merge into the page. Build it with [`crate::theme::Theme::look`].
-#[derive(Clone, Copy, Debug)]
-pub struct Look {
-    pub dark: bool,
-    pub editor_bg: Rgb,
-    pub editor_fg: Rgb,
-    pub colors: super::theme::Colors,
-}
-
-impl Look {
-    pub fn fg(self) -> Rgb {
-        self.colors.text
-    }
-    pub fn dim(self) -> Rgb {
-        self.colors.text_muted
-    }
-    pub fn ink(self) -> Rgb {
-        self.colors.ink
-    }
-    pub fn base(self) -> Rgb {
-        self.colors.bg
-    }
-}
+pub use notepp_ui_contract::theme::Look;
 pub fn colour(c: Rgb) -> Colour {
     Colour::rgb(c.0, c.1, c.2)
 }

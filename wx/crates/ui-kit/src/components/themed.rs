@@ -48,7 +48,7 @@ macro_rules! themed {
                 ::wxdragon::prelude::WxWidget::is_valid(&self.0)
             }
         }
-
+        $crate::backend::control_port!($name);
         impl ::wxdragon::prelude::WxEvtHandler for $name {
             unsafe fn get_event_handler_ptr(&self) -> *mut ::wxdragon_sys::wxd_EvtHandler_t {
                 unsafe { ::wxdragon::prelude::WxEvtHandler::get_event_handler_ptr(&self.0) }

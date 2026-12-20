@@ -2,6 +2,7 @@
 //! Each button runs the command with its id.
 
 use notepp_core::commands as c;
+use notepp_core::{keymap::KeyMap, registry};
 use wxdragon::prelude::*;
 
 use crate::app::Shared;
@@ -9,6 +10,9 @@ use crate::widgets::controls::Button;
 use crate::widgets::dock::Dock;
 
 pub const HEIGHT: i32 = 38;
+
+const EXPORT: &[usize] = &[c::ID_PREVIEW_PDF, c::ID_PREVIEW_DOCX, c::ID_PREVIEW_PNG];
+const COPY: &[usize] = &[c::ID_PREVIEW_COPY, c::ID_PREVIEW_COPY_IMAGE];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Style {
@@ -76,6 +80,55 @@ pub fn wire(app: &Shared) {
                 b.on_click(move |_| crate::app::run_command(&a, id));
                 x += t.px(w) + t.px(2);
             }
+        }
+    }
+    sharing(app, bar, x + gap, y);
+}
+
+fn sharing(app: &Shared, bar: Panel, mut x: i32, y: i32) {
+    let t = crate::widgets::theme::current();
+    for (label, tip, width, ids) in [("Export \u{25BE}", "Export Markdown", 64, EXPORT), ("Copy \u{25BE}", "Copy Markdown preview", 58, COPY)] {
+        let button = Button::new(&bar, label);
+        button.set_tooltip(tip);
+        button.set_size_with_pos(x, y, t.px(width), t.px(28));
+        let app = app.clone();
+        button.on_click(move |_| {
+            let (frame, menu) = {
+                let app = app.borrow();
+                (app.frame, share_menu(ids, &app.keymap, registry::CommandState::of(&app.ws)))
+            };
+            let at = button.client_to_screen(Point::new(0, button.get_size().height));
+            crate::popups::show(&app, &frame, menu, at);
+        });
+        x += t.px(width + 2);
+    }
+}
+
+fn share_menu(ids: &[usize], keys: &KeyMap, state: registry::CommandState) -> crate::menu_spec::MenuSpec {
+    ids.iter().filter_map(|&id| registry::spec(id)).fold(crate::menu_spec::MenuSpec::new(), |menu, spec| {
+        let key = keys.shown(spec.id).unwrap_or_else(|| spec.hint());
+        let label = if key.is_empty() { spec.menu.to_string() } else { format!("{}\t{key}", spec.menu) };
+        menu.item_if(spec.id, &label, registry::is_enabled(spec.id, state))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::menu_spec::Entry;
+
+    #[test]
+    fn sharing_menus_follow_effective_shortcuts_and_markdown_availability() {
+        let overrides = [(c::ID_PREVIEW_PDF.to_string(), "Ctrl+Alt+Shift+P".into())].into_iter().collect();
+        let keys = KeyMap::build(&overrides);
+        let markdown = registry::CommandState { markdown: true, ..registry::CommandState::default() };
+        let export = share_menu(EXPORT, &keys, markdown);
+        assert!(matches!(&export.entries()[0], Entry::Item { id, label, enabled: true, .. }
+            if *id == c::ID_PREVIEW_PDF && label == "PDF...\tCtrl+Alt+Shift+P"));
+        for ids in [EXPORT, COPY] {
+            assert!(
+                share_menu(ids, &keys, registry::CommandState::default()).entries().iter().all(|entry| matches!(entry, Entry::Item { enabled: false, .. }))
+            );
         }
     }
 }

@@ -17,6 +17,7 @@ mod paint;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::theme::WxFonts;
 use wxdragon::prelude::*;
 
 use crate::defer::later;

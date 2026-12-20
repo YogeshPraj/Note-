@@ -12,6 +12,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::theme::WxFonts;
 use wxdragon::dc::{AutoBufferedPaintDC, DeviceContext};
 use wxdragon::prelude::*;
 
@@ -44,11 +45,7 @@ pub fn layout(text_widths: &[i32], height: i32) -> Vec<Rect> {
         .collect()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuEvent {
-    /// Open menu `index`; its popup belongs at (x, y) in the bar's coordinates.
-    Open(usize, i32, i32),
-}
+pub use notepp_ui_contract::chrome::MenuEvent;
 
 struct State {
     look: Look,
@@ -100,9 +97,13 @@ impl MenuBar {
         let bar = MenuBar { panel, st };
         bar.wire();
         let (p, st) = (bar.panel, bar.st.clone());
-        crate::theme::subscribe(move |t| {
+        crate::theme::subscribe_while(move |t| {
+            if !p.is_valid() {
+                return false;
+            }
             st.borrow_mut().look = t.look();
             p.refresh(false, None);
+            true
         });
         bar
     }
@@ -216,34 +217,7 @@ fn moved(st: &Rc<RefCell<State>>, p: Panel, x: i32, y: i32) {
 }
 
 /// "E&ncoding" -> ("Encoding", Some(1)): the title without the marker and the index of the underlined letter.
-pub fn split_mnemonic(title: &str) -> (String, Option<usize>) {
-    let mut clean = String::new();
-    let mut key = None;
-    let mut chars = title.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '&' {
-            match chars.peek() {
-                Some('&') => {
-                    chars.next();
-                    clean.push('&');
-                }
-                Some(_) if key.is_none() => key = Some(clean.chars().count()),
-                _ => {}
-            }
-        } else {
-            clean.push(c);
-        }
-    }
-    (clean, key)
-}
-
-/// The menu whose mnemonic is `key` (case-insensitive).
-pub fn menu_for_key(titles: &[String], key: char) -> Option<usize> {
-    titles.iter().position(|t| {
-        let (clean, at) = split_mnemonic(t);
-        at.and_then(|i| clean.chars().nth(i)).is_some_and(|c| c.eq_ignore_ascii_case(&key))
-    })
-}
+pub use notepp_ui_contract::mnemonic::{menu_for_key, split_mnemonic};
 
 fn paint(st: &Rc<RefCell<State>>, panel: Panel) {
     let dc = AutoBufferedPaintDC::new(&panel);

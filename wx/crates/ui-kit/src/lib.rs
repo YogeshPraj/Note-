@@ -7,6 +7,8 @@
 //!
 //! `examples/gallery.rs` shows every component in the light and the dark theme.
 
+pub mod backend;
+pub mod clock;
 pub mod components;
 pub mod defer;
 pub mod geom;
@@ -17,6 +19,7 @@ pub mod native;
 pub mod paint;
 pub mod pointer;
 pub mod theme;
+pub use notepp_ui_contract as contract;
 
 pub use components::{
     ask, data_list, dock, form, keynav, menu_bar, pane_header, popup_menu, progress, quick_pick, settings_window, status_bar, tab_strip, toast, tool_bar,

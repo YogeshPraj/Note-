@@ -1,6 +1,12 @@
 use super::*;
 
 #[test]
+fn file_cancellation_requires_a_hosted_file_operation() {
+    assert!(!is_enabled(ID_CANCEL_FILE_WORK, CommandState::default()));
+    assert!(is_enabled(ID_CANCEL_FILE_WORK, CommandState { file_work: true, ..CommandState::default() }));
+}
+
+#[test]
 fn ids_are_unique() {
     let mut seen = std::collections::HashSet::new();
     for s in SPECS {

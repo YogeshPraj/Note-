@@ -11,6 +11,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::theme::WxFonts;
 use wxdragon::dc::{AutoBufferedPaintDC, DeviceContext};
 use wxdragon::prelude::*;
 
@@ -27,12 +28,7 @@ const DOT: i32 = 8;
 const CLOSE: i32 = 20;
 const ACCENT: i32 = 2;
 
-/// What the user did on the bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeaderEvent {
-    Focus,
-    Close,
-}
+pub use notepp_ui_contract::chrome::HeaderEvent;
 
 struct State {
     title: String,
@@ -116,7 +112,13 @@ impl PaneHeader {
         }));
         let head = PaneHeader { panel, st };
         head.wire(reader);
-        theme::subscribe(move |_| panel.refresh(false, None));
+        theme::subscribe_while(move |_| {
+            if !panel.is_valid() {
+                return false;
+            }
+            panel.refresh(false, None);
+            true
+        });
         head
     }
 

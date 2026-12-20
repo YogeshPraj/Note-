@@ -4,6 +4,20 @@
 #include <wx/toplevel.h>
 
 void
+wxd_Window_AnnounceAlert(wxd_Window_t* window, const char* text)
+{
+    if (!window || !text) return;
+    NSView* view = reinterpret_cast<wxWindow*>(window)->GetHandle();
+    NSString* announcement = [NSString stringWithUTF8String:text];
+    if (view && announcement) {
+        NSAccessibilityPostNotificationWithUserInfo(view,
+            NSAccessibilityAnnouncementRequestedNotification,
+            @{ NSAccessibilityAnnouncementKey: announcement,
+               NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh) });
+    }
+}
+
+void
 wxd_Window_SetAccessibilityLabel(wxd_Window_t* window, const char* label)
 {
     // Compatibility alias for raw FFI callers. All naming uses wxWidgets now.

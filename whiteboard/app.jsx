@@ -312,7 +312,8 @@ function App() {
           try {
             api.updateScene({
               elements: scene.elements,
-              appState: scene.appState,
+              // keepView: history steps and pastes must not reset zoom, scroll or selection.
+              ...(m.keepView ? {} : { appState: scene.appState }),
               commitToHistory: false,
             });
             if (scene.files && Object.keys(scene.files).length) {

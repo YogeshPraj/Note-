@@ -6,7 +6,6 @@
   const actions = ['pdf', 'docx', 'png', 'clipboard', 'image'];
   let busy = false;
   let cancelled = false;
-  let enabled = false;
   let printId = null;
 
   function finishPdf(id) {
@@ -19,7 +18,6 @@
   }
   function reset() {
     busy = false;
-    document.querySelectorAll('#preview-exports button').forEach(b => { b.disabled = false; });
     document.getElementById('export-status').textContent = '';
     document.getElementById('export-cancel').classList.add('hidden');
   }
@@ -219,7 +217,7 @@
     if (busy) return post({ id: request.id, error: 'Another preview export is running.' });
     if (!actions.includes(request.action)) return post({ id: request.id, error: 'Unknown preview export action.' });
     busy = true; cancelled = false;
-    document.querySelectorAll('#preview-exports button').forEach(b => { b.disabled = true; });
+    document.getElementById('export-cancel').onclick = () => { cancelled = true; };
     document.getElementById('export-cancel').classList.remove('hidden');
     document.getElementById('export-status').textContent = 'Preparing document...';
     try {
@@ -234,46 +232,10 @@
     }
   }
   function post(data) { root.ipc.postMessage('preview-export:' + JSON.stringify(data)); }
-  function configure(specs) {
-    const host = document.getElementById('preview-exports');
-    host.replaceChildren();
-    for (const [label, entries] of [['Export', specs.slice(0, 3)], ['Copy', specs.slice(3)]]) {
-      const details = document.createElement('details');
-      const summary = document.createElement('summary'); summary.textContent = label; details.appendChild(summary);
-      const menu = document.createElement('div'); menu.className = 'export-menu';
-      for (const entry of entries) {
-        const button = document.createElement('button'); button.textContent = entry.label;
-        button.title = entry.tooltip;
-        button.onclick = () => { details.open = false; root.ipc.postMessage('preview-command:' + entry.id); };
-        menu.appendChild(button);
-      }
-      details.appendChild(menu); host.appendChild(details);
-      details.onkeydown = event => {
-        if (event.key === 'Escape') { details.open = false; summary.focus(); }
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault(); details.open = true;
-          const buttons = [...menu.querySelectorAll('button')];
-          const i = buttons.indexOf(document.activeElement);
-          buttons[(i + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length].focus();
-        }
-      };
-      details.ontoggle = () => {
-        if (details.open) host.querySelectorAll('details').forEach(d => { if (d !== details) d.open = false; });
-      };
-    }
-    document.getElementById('export-cancel').onclick = () => { cancelled = true; };
-    document.addEventListener('click', event => {
-      if (!host.contains(event.target)) host.querySelectorAll('details').forEach(d => { d.open = false; });
-    });
-  }
-  function show(kind) {
-    document.getElementById('preview-exports').classList.toggle('hidden', !enabled || (kind !== 'markdown' && kind !== 'mermaid'));
-  }
   root.noteppExport = {
-    capture, configure, show, finishPdf,
+    capture, finishPdf,
     cancelPdf: id => { if (printId === id) cancelled = true; },
     cancel: () => { cancelled = true; }, dimensions,
-    setEnabled: value => { enabled = value; if (!value) document.getElementById('preview-exports').classList.add('hidden'); },
   };
   if (typeof module !== 'undefined') module.exports = { dimensions };
 })(typeof window !== 'undefined' ? window : globalThis);

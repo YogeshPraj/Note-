@@ -179,6 +179,7 @@ impl<S: Send> Workspace<S> {
                         TabKind::Whiteboard => "Whiteboard".into(),
                         TabKind::Image => "Image".into(),
                         TabKind::Text => t.lang_label.to_string(),
+                        TabKind::Library => "Library".into(),
                     },
                     len: self.doc_length(i),
                     modified,
@@ -235,6 +236,9 @@ impl<S: Send> Workspace<S> {
     /// characters. Reading a hidden tab swaps its document into the view, so the selection and scroll are put back.
     pub fn tab_preview(&self, i: usize, lines: usize, width: usize) -> String {
         let Some(t) = self.tabs.get(i) else { return String::new() };
+        if t.kind == TabKind::Library {
+            return "Personal Library\nBrowse local Markdown notes.".into();
+        }
         let mut head = t.title.clone();
         if let Some(dir) = t.path.as_ref().and_then(|p| p.parent()) {
             head.push_str(&format!("\n{}", dir.display()));
@@ -347,6 +351,16 @@ impl<S: Send> Workspace<S> {
 
 /// The status bar for a tab that is not text: a whiteboard or a picture.
 fn page_status(t: &Tab) -> Status {
+    if t.kind == TabKind::Library {
+        return Status {
+            position: "Personal Library".into(),
+            lines: String::new(),
+            length: String::new(),
+            eol: String::new(),
+            enc: String::new(),
+            lang: String::new(),
+        };
+    }
     if t.kind == TabKind::Image {
         let bytes = t.content.len() / 4 * 3;
         return Status {

@@ -4,9 +4,9 @@ use super::*;
 
 impl<S: Send> Workspace<S> {
     /// Widths of the bookmark, line-number and fold margins under the current settings.
-    pub(super) fn margin_widths(&self) -> [isize; 3] {
+    pub(super) fn margin_widths(&self, view: &S) -> [isize; 3] {
         let s = &self.settings;
-        let px = |w: isize| w * self.ui_percent / 100;
+        let px = |w: isize| w * view.ui_percent().unwrap_or(self.ui_percent) / 100;
         [if s.bookmark_margin { px(16) } else { 0 }, if s.line_numbers { px(54) } else { 0 }, if s.fold_margin { px(16) } else { 0 }]
     }
 
@@ -17,9 +17,8 @@ impl<S: Send> Workspace<S> {
 
     /// Show or hide the bookmark, line-number and fold margins (Distraction Free Mode).
     pub fn set_margins_visible(&self, on: bool) {
-        for (margin, width) in self.margin_widths().into_iter().enumerate() {
-            self.send(sci::SCI_SETMARGINWIDTHN, margin, if on { width } else { 0 });
-            for v in self.side_views() {
+        for v in std::iter::once(&self.sci).chain(self.side_views()) {
+            for (margin, width) in self.margin_widths(v).into_iter().enumerate() {
                 v.send(sci::SCI_SETMARGINWIDTHN, margin, if on { width } else { 0 });
             }
         }
@@ -78,7 +77,7 @@ impl<S: Send> Workspace<S> {
             sci::setup_folding(v, theme);
             bookmarks::setup(v, theme);
             crate::gutter::setup(v, theme);
-            for (margin, width) in self.margin_widths().into_iter().enumerate() {
+            for (margin, width) in self.margin_widths(v).into_iter().enumerate() {
                 v.send(sci::SCI_SETMARGINWIDTHN, margin, width);
             }
             // Vertical guide line at the chosen column.

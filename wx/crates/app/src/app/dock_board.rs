@@ -146,7 +146,7 @@ impl DockPanes {
         match kind {
             TabKind::Whiteboard => Some(0),
             TabKind::Image => Some(1),
-            TabKind::Text => None,
+            TabKind::Text | TabKind::Library => None,
         }
     }
 

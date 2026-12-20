@@ -36,7 +36,7 @@ fn session_round_trips() {
     };
     let p = std::env::temp_dir().join("notepp_session_test.json");
     s.save(&p).unwrap();
-    assert_eq!(Session::load(&p), Some(s));
+    assert_eq!(Session::load(&p).unwrap(), Some(s));
     let _ = std::fs::remove_file(&p);
 }
 
@@ -49,7 +49,7 @@ fn an_older_snapshot_never_overwrites_a_newer_one() {
     let (older, newer) = (ticket(), ticket());
     with("newer").save_in_order(&p, newer).unwrap();
     with("older").save_in_order(&p, older).unwrap();
-    assert_eq!(Session::load(&p).map(|s| s.date_format), Some("newer".into()));
+    assert_eq!(Session::load(&p).unwrap().map(|s| s.date_format), Some("newer".into()));
     let _ = std::fs::remove_file(&p);
 }
 
@@ -62,13 +62,13 @@ fn tabs_this_app_cannot_show_are_written_back_unchanged() {
         ]}"#;
     let p = std::env::temp_dir().join(format!("notepp_session_kept_{}.json", std::process::id()));
     std::fs::write(&p, json).unwrap();
-    let s = Session::load(&p).unwrap();
+    let s = Session::load(&p).unwrap().unwrap();
     assert_eq!((s.tabs.len(), s.kept.len()), (1, 1));
     s.save(&p).unwrap();
     let back: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
     let drawio = &back["tabs"][1];
     assert_eq!((drawio["type"].as_str(), drawio["content"].as_str()), (Some("drawio"), Some("<mxfile>unsaved</mxfile>")));
-    assert_eq!(Session::load(&p).unwrap().kept.len(), 1, "it is kept again on the next load");
+    assert_eq!(Session::load(&p).unwrap().unwrap().kept.len(), 1, "it is kept again on the next load");
     let _ = std::fs::remove_file(&p);
 }
 
@@ -82,7 +82,7 @@ fn reads_a_session_written_by_the_previous_version_of_the_app() {
         ]}"##;
     let p = std::env::temp_dir().join("notepp_session_old.json");
     std::fs::write(&p, json).unwrap();
-    let s = Session::load(&p).unwrap();
+    let s = Session::load(&p).unwrap().unwrap();
     let _ = std::fs::remove_file(&p);
     assert_eq!(s.tabs.len(), 3, "the diagram tab has no counterpart");
     assert_eq!(s.active, 1);
@@ -127,9 +127,55 @@ fn what_is_written_keeps_the_older_shape() {
 }
 
 #[test]
-fn corrupt_session_is_ignored() {
+fn corrupt_session_is_reported() {
     let p = std::env::temp_dir().join("notepp_session_bad.json");
     std::fs::write(&p, "{ not json").unwrap();
-    assert_eq!(Session::load(&p), None);
+    assert_eq!(Session::load(&p).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
     let _ = std::fs::remove_file(&p);
+}
+
+#[test]
+fn corrupt_primary_is_archived_without_replacing_the_last_good_generation() {
+    let dir = std::env::temp_dir().join(format!("notepp-recovery-{}-{}", std::process::id(), ticket()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("session.json");
+    let s = Session { date_format: "good".into(), ..Session::default() };
+    s.save(&path).unwrap();
+    s.save(&path).unwrap();
+    std::fs::write(&path, b"{truncated").unwrap();
+    assert!(Session::load(&path).is_err());
+    Session::default().save(&path).unwrap();
+    assert_eq!(Session::load(&Session::backup_path(&path)).unwrap().unwrap().date_format, "good");
+    let archives: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains(".bad.")).collect();
+    assert_eq!(archives.len(), 1);
+    assert_eq!(std::fs::read(&archives[0]).unwrap(), b"{truncated");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn load_distinguishes_missing_unreadable_and_structurally_invalid_sessions() {
+    let dir = std::env::temp_dir().join(format!("notepp-load-errors-{}-{}", std::process::id(), ticket()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("session.json");
+    assert!(Session::load(&path).unwrap().is_none());
+    assert!(Session::load(&dir).is_err());
+    assert!(Session::default().save(&dir).is_err());
+    for data in [r#"{"tabs":{}}"#, r#"{"tabs":[null]}"#, r#"{"tabs":[],"native":{"wrap":"bad"}}"#, r#"{"tabs":[],"noteppSessionVersion":99}"#] {
+        std::fs::write(&path, data).unwrap();
+        assert_eq!(Session::load(&path).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn session_ordering_is_independent_for_each_destination() {
+    let root = std::env::temp_dir().join(format!("notepp-session-paths-{}-{}", std::process::id(), ticket()));
+    let (a, b) = (root.join("a.json"), root.join("b.json"));
+    let (older, newer) = (ticket(), ticket());
+    Session::default().save_in_order(&a, newer).unwrap();
+    Session::default().save_in_order(&b, older).unwrap();
+    assert!(Session::load(&a).unwrap().is_some());
+    assert!(Session::load(&b).unwrap().is_some());
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -6,27 +6,51 @@ use std::collections::VecDeque;
 
 use wxdragon::prelude::*;
 
+type Deferred = (Frame, Box<dyn FnOnce()>);
+
 thread_local! {
-    static QUEUE: RefCell<VecDeque<Box<dyn FnOnce()>>> = const { RefCell::new(VecDeque::new()) };
+    static QUEUE: RefCell<VecDeque<Deferred>> = const { RefCell::new(VecDeque::new()) };
     static TIMER: RefCell<Option<Timer<Frame>>> = const { RefCell::new(None) };
+    static STOPPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Run `f` on the UI thread shortly after the current event has been handled.
 pub fn later(owner: &Frame, f: impl FnOnce() + 'static) {
-    QUEUE.with(|q| q.borrow_mut().push_back(Box::new(f)));
-    TIMER.with(|t| {
-        let mut t = t.borrow_mut();
-        let timer = t.get_or_insert_with(|| {
-            let timer = Timer::new(owner);
-            timer.on_tick(|_| run_queued());
-            timer
-        });
-        timer.start(10, true);
+    if STOPPED.with(std::cell::Cell::get) {
+        return;
+    }
+    QUEUE.with(|q| q.borrow_mut().push_back((*owner, Box::new(f))));
+    TIMER.with(|timer| {
+        let mut timer = timer.borrow_mut();
+        timer
+            .get_or_insert_with(|| {
+                let timer = Timer::new(owner);
+                timer.on_tick(|_| run_queued());
+                timer
+            })
+            .start(10, true);
     });
 }
 
 fn run_queued() {
-    while let Some(f) = QUEUE.with(|q| q.borrow_mut().pop_front()) {
-        f();
+    let mut ready = QUEUE.with(|q| std::mem::take(&mut *q.borrow_mut()));
+    while let Some((owner, f)) = ready.pop_front() {
+        if STOPPED.with(std::cell::Cell::get) {
+            break;
+        }
+        if owner.is_valid() {
+            crate::theme::in_window(&owner, f);
+        }
     }
+}
+
+/// Discard deferred callbacks and destroy their timer before native owners start destruction.
+pub fn shutdown() {
+    STOPPED.with(|stopped| stopped.set(true));
+    QUEUE.with(|queue| queue.borrow_mut().clear());
+    TIMER.with(|timer| {
+        if let Some(timer) = timer.borrow_mut().take() {
+            timer.stop();
+        }
+    });
 }

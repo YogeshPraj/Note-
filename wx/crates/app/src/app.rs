@@ -40,6 +40,7 @@ pub struct App {
     pub(crate) wb: WhiteboardState,
     pub(crate) img: ImageState,
     pub(crate) preview: PreviewState,
+    pub(crate) library: crate::library::State,
     bus: Rc<CommandBus<App>>,
     pub ws: Workspace<WxSci>,
     pub ui: WxUi,
@@ -83,6 +84,11 @@ pub struct App {
     /// Defaults plus the user's overrides; what menus, tool-tips and the palette show.
     pub keymap: notepp_core::keymap::KeyMap,
     session_key: ((usize, usize, usize, u64), u64),
+    recovery: recovery::State,
+    lifecycle: lifecycle::State,
+    dpi: dpi::State,
+    inbox_receiver: notepp_core::handoff::Receiver,
+    inbox_problem: Option<String>,
     recent_key: (Vec<PathBuf>, bool),
     window_key: (Vec<String>, usize),
     fav_key: (Vec<(String, String)>, bool),
@@ -99,6 +105,9 @@ const TIP_WIDTH: usize = 90;
 
 mod start;
 pub use start::*;
+mod dpi;
+mod lifecycle;
+mod recovery;
 mod timers;
 mod wiring;
 pub(crate) use wiring::*;
@@ -142,6 +151,12 @@ impl App {
 
     /// The dispatch behind [`crate::command::execute`]: core commands first, then the registered handlers.
     pub(crate) fn dispatch_command(&mut self, id: usize) -> Result<(), AppError> {
+        if id == notepp_core::commands::ID_NOTICE_HISTORY {
+            let history = self.ui.toasts.history();
+            self.ws.show_snapshot("Notifications", if history.is_empty() { "No notifications in this session." } else { &history });
+            self.refresh();
+            return Ok(());
+        }
         if id == ID_PASTE {
             if !self.ws.is_whiteboard() && self.paste_image() {
                 return Ok(());
@@ -213,19 +228,18 @@ impl App {
 
     /// Files a second launch left behind.
     pub fn check_inbox(&mut self) {
-        let Ok(rd) = std::fs::read_dir(inbox()) else { return };
-        let mut paths: Vec<PathBuf> = Vec::new();
-        let mut any = false;
-        // Only finished hand-offs (a second launch writes `.part` and renames it to `.txt`).
-        for e in rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "txt")) {
-            if let Ok(text) = std::fs::read_to_string(e.path()) {
-                any = true;
-                paths.extend(text.lines().filter(|l| !l.is_empty()).map(PathBuf::from));
+        let mut receiver = std::mem::take(&mut self.inbox_receiver);
+        let result = receiver.poll(&inbox(), |paths| self.open_from_outside(paths));
+        self.inbox_receiver = receiver;
+        if let Err(e) = result {
+            let message = e.to_string();
+            if self.inbox_problem.as_ref() != Some(&message) {
+                self.ui.error(&message);
+                trace(0, &message);
             }
-            let _ = std::fs::remove_file(e.path());
-        }
-        if any {
-            self.open_from_outside(&paths);
+            self.inbox_problem = Some(message);
+        } else {
+            self.inbox_problem = None;
         }
     }
 
@@ -246,7 +260,8 @@ impl App {
             self.ws.sync_minimap();
         }
         self.sync_tabs();
-        let bar = notepp_core::status_bar::layout(&self.ws.status(), self.flash.take(), self.ws.overtype(), self.mcp_label());
+        let notice = self.flash.take().or_else(|| self.recovery.problem.clone());
+        let bar = notepp_core::status_bar::layout(&self.ws.status(), notice, self.ws.overtype(), self.mcp_label());
         self.chrome.set_status(bar);
         let th = &self.ws.theme;
         let base = if th.dark { crate::widgets::theme::Theme::dark() } else { crate::widgets::theme::Theme::light() };
@@ -254,12 +269,13 @@ impl App {
         self.chrome.set_checked(ID_WRAP, self.ws.wrap);
         self.chrome.set_checked(ID_THEME, self.ws.theme.dark);
         self.chrome.set_checked(ID_PREVIEW, self.preview.on);
-        self.frame.set_title(&self.ws.window_title());
+        self.ui.window_title(&self.ws.window_title());
         self.menubar.check_item(crate::platform::wx::to_i32(ID_WRAP), self.ws.wrap);
         self.menubar.check_item(crate::platform::wx::to_i32(ID_THEME), self.ws.theme.dark);
         self.menubar.check_item(crate::platform::wx::to_i32(ID_MINIMAP), self.ws.minimap);
         self.wb_sync();
         self.image_sync();
+        self.sync_library();
         self.refresh_side();
         self.sync_chrome();
         self.extra_ticks();
@@ -320,44 +336,7 @@ impl App {
         self.menubar.replace(9, menus::realize(self.menus.window), "&Window");
         self.window_key = key;
     }
-
-    /// Write the session now (the window is closing): this one waits for the write.
-    /// Whether the unsaved text is now safe in the session file.
-    pub fn save_session(&mut self) -> bool {
-        if session::standalone() {
-            return false;
-        }
-        let ticket = session::ticket();
-        self.keep_dock_share();
-        self.keep_float_rects();
-        self.keep_main_rect();
-        self.ws.snapshot().save_in_order(&session::session_path(), ticket).is_ok()
-    }
-
-    fn autosave_session(&mut self) {
-        // The tabs and their unsaved text, plus the edit count: an edit that keeps the length (a case change, overtyping,
-        // a same-length replacement) must still reach the session file.
-        let key = (self.ws.session_fingerprint(), EDITS.load(std::sync::atomic::Ordering::Relaxed));
-        // A write that failed is tried again at the next tick, though nothing has changed since.
-        let retry = SESSION_FAILED.swap(false, std::sync::atomic::Ordering::Relaxed);
-        if (key == self.session_key && !retry) || session::standalone() {
-            return;
-        }
-        self.session_key = key;
-        self.keep_dock_share();
-        // The snapshot is taken here; turning it into JSON and writing it (slow with large unsaved documents) happens
-        // on a worker thread. The tickets keep a late write from replacing a newer one.
-        let (snapshot, ticket) = (self.ws.snapshot(), session::ticket());
-        std::thread::spawn(move || {
-            if snapshot.save_in_order(&session::session_path(), ticket).is_err() {
-                SESSION_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-        });
-    }
 }
-
-/// The last background session write failed.
-static SESSION_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Default shortcut table for accelerators of items that are not in a menu.
 #[allow(dead_code)]

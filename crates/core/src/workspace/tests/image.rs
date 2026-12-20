@@ -122,7 +122,7 @@ fn an_unsaved_picture_survives_a_restart_and_a_saved_one_comes_from_its_file() {
     let _ = std::fs::create_dir_all(&dir);
     let mut ws = workspace();
     ws.new_image(crate::image::to_content(&PNG));
-    let snap = ws.snapshot();
+    let snap = ws.snapshot().unwrap();
     let saved = snap.tabs.iter().find(|t| t.kind == "image").expect("the picture is in the session");
     assert_eq!(saved.text.as_deref(), Some(crate::image::to_content(&PNG).as_str()));
     let mut again = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
@@ -134,7 +134,7 @@ fn an_unsaved_picture_survives_a_restart_and_a_saved_one_comes_from_its_file() {
     std::fs::write(&file, PNG).unwrap();
     let mut third = workspace();
     third.open_path(&NoUi, &file);
-    let snap = third.snapshot();
+    let snap = third.snapshot().unwrap();
     let entry = snap.tabs.iter().find(|t| t.kind == "image").expect("the opened picture is in the session");
     assert_eq!((entry.text.as_deref(), entry.path.as_deref()), (None, file.to_str()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -206,7 +206,7 @@ fn a_docked_whiteboard_comes_back_from_the_session() {
     ws.tabs[0].path = Some(PathBuf::from("a.txt"));
     ws.tabs[wb].path = Some(PathBuf::from("b.excalidraw"));
     ws.dock_tab(wb, DockSide::Top);
-    let saved = ws.snapshot();
+    let saved = ws.snapshot().unwrap();
     let dock = saved.dock.unwrap();
     assert_eq!(saved.tabs[dock.tab].path.as_deref(), Some("b.excalidraw"));
     assert_eq!(dock.side, DockSide::Top);
@@ -265,7 +265,7 @@ fn the_session_remembers_the_dock_and_gives_it_back_once() {
     ws.tabs[0].path = Some(PathBuf::from("main.txt"));
     ws.dock_tab(2, DockSide::Bottom);
     ws.set_dock_share(300);
-    let saved = ws.snapshot();
+    let saved = ws.snapshot().unwrap();
     let dock = saved.dock.expect("a dock in the session");
     assert_eq!((dock.side, dock.share), (DockSide::Bottom, 300));
     assert_eq!(saved.tabs[dock.tab].path.as_deref(), Some("docked.txt"));

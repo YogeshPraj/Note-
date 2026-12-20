@@ -20,6 +20,7 @@ mod hotkey;
 mod imageedit;
 mod in_files;
 mod incr;
+mod library;
 mod mdbar;
 mod menu_spec;
 mod menus;
@@ -50,7 +51,7 @@ pub use ui_kit as widgets;
 
 use wxdragon::prelude::*;
 
-fn main() {
+fn main() -> std::process::ExitCode {
     // Our resources carry the visual-styles manifest; the check is for programs that forgot it.
     platform::current().harden_library_search();
     SystemOptions::set_option_by_int("msw.no-manifest-check", 1);
@@ -66,5 +67,14 @@ fn main() {
         args.retain(|a| a != autostart::FLAG);
     }
     let files: Vec<std::path::PathBuf> = args.into_iter().map(std::path::PathBuf::from).collect();
-    let _ = wxdragon::main(move |_| app::start(&files));
+    match wxdragon::main(move |_| app::start(&files)) {
+        Ok(()) => {
+            app::trace(0, "shutdown: native event loop returned");
+            std::process::ExitCode::SUCCESS
+        }
+        Err(error) => {
+            app::trace(0, &format!("Native application failed: {error}"));
+            std::process::ExitCode::FAILURE
+        }
+    }
 }

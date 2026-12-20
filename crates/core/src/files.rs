@@ -7,32 +7,63 @@ use std::time::{Duration, Instant};
 
 /// Write `bytes` to `path` so a crash or full disk mid-save can never leave a truncated file:
 /// the data goes to a temporary file in the same folder, is flushed to disk, then replaces the
-/// target in one step. Symbolic links, read-only files and folders that refuse a new file are
-/// written in place instead, so those keep behaving as before. Any other failure is returned and the target is untouched.
+/// target in one step. Symbolic links resolve to their target. A read-only file or a folder that refuses staging
+/// fails explicitly instead of falling back to a potentially truncating in-place write.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let meta = std::fs::symlink_metadata(path).ok();
-    let in_place = meta.as_ref().is_some_and(|m| m.file_type().is_symlink() || m.permissions().readonly());
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return std::fs::write(path, bytes) };
-    if in_place || (meta.is_none() && !dir.as_os_str().is_empty() && !dir.exists()) {
-        return std::fs::write(path, bytes);
+    atomic_write_cancellable(path, bytes, &|| false)
+}
+
+/// Stage and flush bytes, checking cancellation between chunks and immediately before the atomic commit.
+/// Once committed, success is returned even if cancellation arrives; an existing destination is never truncated.
+///
+/// # Errors
+/// Interrupted before commit, or an I/O failure. The destination is unchanged on failure.
+pub fn atomic_write_cancellable(path: &Path, bytes: &[u8], cancelled: &dyn Fn() -> bool) -> std::io::Result<()> {
+    let resolved = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(path)?,
+        Ok(_) => path.to_path_buf(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.to_path_buf(),
+        Err(e) => return Err(e),
+    };
+    let meta = match std::fs::metadata(&resolved) {
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    if meta.as_ref().is_some_and(|m| m.permissions().readonly()) {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "The destination is read-only"));
     }
+    let (Some(dir), Some(name)) = (resolved.parent(), resolved.file_name()) else {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "A destination file name is required"));
+    };
     let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-    let tmp = dir.join(format!(".{}.{}.tmp", name.to_string_lossy(), std::process::id()));
-    let staged = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".{}.{}.{id}.tmp", name.to_string_lossy(), std::process::id()));
+    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let staging = &tmp;
+    let result = (move || {
+        let mut f = file;
+        for chunk in bytes.chunks(1024 * 1024) {
+            check_cancelled(cancelled)?;
+            f.write_all(chunk)?;
+        }
+        if let Some(meta) = meta {
+            f.set_permissions(meta.permissions())?;
+        }
+        f.sync_all()?;
+        drop(f);
+        check_cancelled(cancelled)?;
+        std::fs::rename(staging, &resolved)
     })();
-    if let Err(e) = staged {
+    if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        // Only a folder that refuses new files is written in place. Any other failure (a full disk) is reported: writing
-        // the target itself would be the very truncation this function exists to prevent.
-        return if e.kind() == std::io::ErrorKind::PermissionDenied { std::fs::write(path, bytes) } else { Err(e) };
     }
-    std::fs::rename(&tmp, path).or_else(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        if e.kind() == std::io::ErrorKind::PermissionDenied { std::fs::write(path, bytes) } else { Err(e) }
-    })
+    result
+}
+
+fn check_cancelled(cancelled: &dyn Fn() -> bool) -> std::io::Result<()> {
+    if cancelled() { Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "Cancelled before the write committed")) } else { Ok(()) }
 }
 
 /// Directories never worth indexing (same list the Electron app skips).
@@ -220,5 +251,22 @@ mod tests {
         // A missing folder is an error, not a silently created tree.
         assert!(atomic_write(&d.join("no").join("x.txt"), b"x").is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancellation_before_commit_preserves_the_destination_and_removes_staging() {
+        let d = std::env::temp_dir().join(format!("notepp-cancel-write-{}", crate::session::ticket()));
+        std::fs::create_dir(&d).unwrap();
+        let path = d.join("notes.txt");
+        std::fs::write(&path, b"previous").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let result = atomic_write_cancellable(&path, b"replacement", &|| {
+            calls.set(calls.get() + 1);
+            calls.get() == 2
+        });
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

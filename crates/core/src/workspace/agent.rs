@@ -75,6 +75,7 @@ pub(super) fn kind_name(kind: TabKind) -> &'static str {
         TabKind::Text => "text",
         TabKind::Whiteboard => "whiteboard",
         TabKind::Image => "picture",
+        TabKind::Library => "library",
     }
 }
 

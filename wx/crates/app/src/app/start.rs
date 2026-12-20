@@ -9,29 +9,29 @@ pub(super) fn inbox() -> PathBuf {
 }
 
 /// A second launch hands its files to the running Note++ and exits.
-pub(super) fn hand_off_to_running_instance(files: &[PathBuf]) {
+pub(super) fn hand_off_to_running_instance(files: &[PathBuf]) -> Option<SingleInstanceChecker> {
     let checker = if session::standalone() {
         None
     } else {
         SingleInstanceChecker::new(&format!("Notepp-{}", std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()), None)
     };
     if checker.as_ref().is_some_and(wxdragon::SingleInstanceChecker::is_another_running) {
-        let dir = inbox();
-        let _ = std::fs::create_dir_all(&dir);
-        let list: Vec<String> = files
-            .iter()
-            .map(|f| std::fs::canonicalize(f).unwrap_or_else(|_| f.clone()).display().to_string().trim_start_matches("\\\\?\\").to_string())
-            .collect();
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        // Written under another name and renamed: the running window polls the folder and must never read it half-written.
-        let part = dir.join(format!("{stamp}.part"));
-        if std::fs::write(&part, list.join("\n")).is_ok() {
-            let _ = std::fs::rename(&part, dir.join(format!("{stamp}.txt")));
+        loop {
+            match notepp_core::handoff::publish(&inbox(), files) {
+                Ok(_) => std::process::exit(0),
+                Err(e) => {
+                    let message = format!("The file-open request could not be sent to the running window.\n\n{e}\n\nRetry?");
+                    let parent = Frame::builder().with_title("Note++").with_style(FrameStyle::NoTaskbar).build();
+                    let retry = crate::widgets::ask::yes_no(&parent, "Note++", &message, true);
+                    parent.destroy();
+                    if !retry {
+                        std::process::exit(1);
+                    }
+                }
+            }
         }
-        // No window is created here, so the toolkit would wait forever.
-        std::process::exit(0);
     }
-    std::mem::forget(checker);
+    checker
 }
 
 /// The widgets of the editor area and the window's vertical layout around them.
@@ -48,6 +48,7 @@ pub(super) struct Widgets {
     imgv: WebPane,
     view: WebPane,
     mdbar: crate::widgets::dock::Dock,
+    library: crate::library::Controls,
 }
 
 /// Drop the toolkit's themed border: it is drawn in the system colours, which show as a white frame in the dark theme.
@@ -85,6 +86,8 @@ pub(super) fn build_widgets(frame: &Frame, chrome: &Chrome) -> Widgets {
     no_border(&imgv);
     imgv.show(false);
     row.add(&imgv, 1, SizerFlag::Expand, 0);
+    let library = crate::library::Controls::new(&editor_pane);
+    row.add(&library.panel, 1, SizerFlag::Expand, 0);
     row.add(&panels.side, 0, SizerFlag::Expand, 0);
     editor_pane.set_sizer(row, true);
     let view = WebPane::new(&splitter);
@@ -103,7 +106,7 @@ pub(super) fn build_widgets(frame: &Frame, chrome: &Chrome) -> Widgets {
     sizer.add(&findpanel::container(frame), 0, SizerFlag::Expand, 0);
     sizer.add(&chrome.status, 0, SizerFlag::Expand, 0);
     frame.set_sizer(sizer, true);
-    Widgets { splitter, editor_pane, dock_panes, stc, dock_stc, mini, probe, panels, wbv, imgv, view, mdbar }
+    Widgets { splitter, editor_pane, dock_panes, stc, dock_stc, mini, probe, panels, wbv, imgv, view, mdbar, library }
 }
 
 /// The workspace: settings, the last session, then the files named on the command line.
@@ -117,11 +120,7 @@ pub(super) fn load_workspace(ui: &WxUi, views: [&StyledTextCtrl; 4], settings: S
     ws.attach_minimap(WxSci::of(mini));
     ws.attach_probe(WxSci::of(probe));
     ws.attach_second(WxSci::of(dock_stc));
-    if !session::standalone()
-        && let Some(s) = Session::load(&session::session_path())
-    {
-        ws.restore(ui, &s);
-    }
+    super::recovery::restore(&mut ws, ui);
     for f in files {
         ws.open_path(ui, f);
     }
@@ -181,6 +180,7 @@ pub(super) fn finish_start(app: &Shared, frame: Frame, stc: StyledTextCtrl, mini
     findpanel::wire(app);
     panels::wire(app);
     crate::mdbar::wire(app);
+    crate::library::wire(app);
     app.borrow_mut().update_startup();
     crate::widgets::theme::subscribe(move |_| {
         // The title bar and native controls follow the theme.
@@ -214,6 +214,7 @@ pub(super) fn finish_start(app: &Shared, frame: Frame, stc: StyledTextCtrl, mini
     let saved = app.borrow().ws.main_window;
     let place = notepp_core::placement::place(saved, t.px(DEFAULT_SIZE.0), t.px(DEFAULT_SIZE.1), &crate::platform::wx::screen_areas());
     frame.set_size_with_pos(place.x, place.y, place.w, place.h);
+    app.borrow().ui.started();
     frame.show(true);
     if place.maximized {
         frame.maximize(true);
@@ -265,9 +266,10 @@ fn attach_menu_bar(frame: &Frame) -> (Vec<(String, menus::M)>, menus::Menus) {
 
 #[allow(clippy::too_many_lines)]
 pub fn start(files: &[PathBuf]) {
-    hand_off_to_running_instance(files);
+    let checker = hand_off_to_running_instance(files);
     // The only copy running: a downloaded update goes in now, before there is a window to flicker.
     crate::updates::apply_staged_at_start(files);
+    let migration = if session::standalone() { Ok(()) } else { session::migrate_legacy_native() };
     let settings = Settings::load();
     let keymap = notepp_core::keymap::KeyMap::build(&settings.shortcuts);
     menus::set_keymap(&keymap);
@@ -279,9 +281,12 @@ pub fn start(files: &[PathBuf]) {
     // Toolbar and tab strip above the editor, status bar below it.
     let chrome = Chrome::new(&frame);
     let w = build_widgets(&frame, &chrome);
-    let Widgets { splitter, editor_pane, dock_panes, stc, dock_stc, mini, probe, panels, wbv, imgv, view, mdbar } = w;
+    let Widgets { splitter, editor_pane, dock_panes, stc, dock_stc, mini, probe, panels, wbv, imgv, view, mdbar, library } = w;
 
     let ui = WxUi::new(frame);
+    if let Err(e) = migration {
+        ui.error(&format!("Preferences could not be imported from the earlier profile. The import will be retried next time.\n\n{e}"));
+    }
     let ws = load_workspace(&ui, [&stc, &dock_stc, &mini, &probe], settings, files);
 
     let Some(menubar) = frame.get_menu_bar() else { return };
@@ -294,6 +299,7 @@ pub fn start(files: &[PathBuf]) {
         wb: crate::state::WhiteboardState::default(),
         img: crate::state::ImageState::default(),
         preview: crate::state::PreviewState::default(),
+        library: crate::library::State::new(library),
         ws,
         ui,
         flash: None,
@@ -328,6 +334,11 @@ pub fn start(files: &[PathBuf]) {
         cmd_state: None,
         keymap,
         session_key: ((usize::MAX, 0, 0, 0), 0),
+        recovery: super::recovery::State::default(),
+        lifecycle: super::lifecycle::State { _checker: checker, ..Default::default() },
+        dpi: super::dpi::State::default(),
+        inbox_receiver: notepp_core::handoff::Receiver::default(),
+        inbox_problem: None,
         recent_key: (vec![PathBuf::from("\u{0}")], false),
         window_key: (vec!["\u{0}".into()], 0),
         fav_key: (vec![("\u{0}".into(), String::new())], false),

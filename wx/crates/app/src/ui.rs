@@ -8,32 +8,66 @@ use notepp_core::workspace::{Confirm, Ui};
 use wxdragon::prelude::*;
 
 use crate::widgets::ask;
+use crate::widgets::contract::{
+    dialog::{FileFilter, FileRequest},
+    error::Result as UiResult,
+    window::Window,
+};
 
 pub struct WxUi {
     pub frame: Frame,
     /// Notices that need no answer (see `error`).
     pub toasts: crate::widgets::toast::Toaster,
+    started: std::cell::Cell<bool>,
 }
 
 impl WxUi {
     pub fn new(frame: Frame) -> WxUi {
         let toasts = crate::widgets::toast::Toaster::new(&frame);
         toasts.set_bottom_inset(crate::widgets::status_bar::height());
-        WxUi { frame, toasts }
+        WxUi { frame, toasts, started: std::cell::Cell::new(false) }
+    }
+
+    pub fn started(&self) {
+        self.started.set(true);
+    }
+
+    pub fn window_title(&self, title: &str) {
+        if let Err(error) = crate::widgets::backend::WxWindow::new(self.frame).set_title(&mut (), title) {
+            self.notice(&error.to_string(), crate::widgets::toast::Tone::Error);
+        }
+    }
+
+    fn picked<T>(&self, result: UiResult<Option<T>>) -> Option<T> {
+        match result {
+            Ok(value) => value,
+            Err(error) => {
+                self.notice(&error.to_string(), crate::widgets::toast::Tone::Error);
+                None
+            }
+        }
     }
 
     /// Something the user should know but need not answer: a toast once the window is up, before that a message box.
     pub fn notice(&self, text: &str, tone: crate::widgets::toast::Tone) {
-        if self.frame.is_shown() {
+        if self.started.get() {
             self.toasts.show(text, tone);
         } else {
+            self.toasts.remember(text);
             let icon = if tone == crate::widgets::toast::Tone::Error { ask::Icon::Error } else { ask::Icon::Info };
             ask::tell(&self.frame, "Note++", text, icon);
         }
     }
 }
 
-const ALL_FILES: &str = "All files (*.*)|*.*|Text (*.txt)|*.txt|Markdown (*.md)|*.md|Word document (*.docx)|*.docx";
+fn document_filters() -> Vec<FileFilter> {
+    vec![
+        FileFilter::new("All files (*.*)", &["*.*"]),
+        FileFilter::new("Text (*.txt)", &["*.txt"]),
+        FileFilter::new("Markdown (*.md)", &["*.md"]),
+        FileFilter::new("Word document (*.docx)", &["*.docx"]),
+    ]
+}
 
 /// The types a picture can be saved as, in the order of the save dialog's list: its label and extensions (the first
 /// one is what a name typed with no extension gets). `OpenEXR` comes last.
@@ -53,25 +87,27 @@ const PICTURE_TYPES: [(&str, &[&str]); 13] = [
     ("OpenEXR", &["exr"]),
 ];
 
-/// The save list for a picture in wxWidgets' "Label (*.ext)|*.ext|..." form: one entry per type it can be written as.
-fn picture_wildcard() -> String {
+fn picture_filters() -> Vec<FileFilter> {
     PICTURE_TYPES
         .iter()
         .map(|(label, exts)| {
             let globs: Vec<String> = exts.iter().map(|e| format!("*.{e}")).collect();
-            format!("{label} ({})|{}", globs.join(";"), globs.join(";"))
+            FileFilter { label: format!("{label} ({})", globs.join(";")), patterns: globs }
         })
-        .collect::<Vec<_>>()
-        .join("|")
+        .collect()
 }
 
 impl Ui for WxUi {
     fn pick_open(&self) -> Vec<PathBuf> {
-        ask::open_files(&self.frame, "Open", ALL_FILES, true)
+        let mut request = FileRequest::new("Open", document_filters());
+        request.multiple = true;
+        self.picked(ask::WxDialogs::new(&self.frame).open_files(&request)).unwrap_or_default()
     }
 
     fn pick_save(&self, suggested: &str) -> Option<PathBuf> {
-        ask::save_file(&self.frame, "Save As", suggested, ALL_FILES)
+        let mut request = FileRequest::new("Save As", document_filters());
+        request.name = suggested.into();
+        self.picked(ask::WxDialogs::new(&self.frame).save_file(&request)).map(|selection| selection.path)
     }
 
     /// The name is shown without its extension, which is the type preselected in the list; the folder is the file's own.
@@ -81,7 +117,12 @@ impl Ui for WxUi {
         let stem = suggested.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
         let ext = suggested.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
         let shown = PICTURE_TYPES.iter().position(|t| t.1.contains(&ext.as_str())).unwrap_or(0);
-        let (mut p, chosen) = ask::save_file_typed(&self.frame, "Save Picture As", dir.as_deref(), &stem, &picture_wildcard(), shown)?;
+        let mut request = FileRequest::new("Save Picture As", picture_filters());
+        request.directory = dir.map(PathBuf::from);
+        request.name = stem;
+        request.filter = shown;
+        let selection = self.picked(ask::WxDialogs::new(&self.frame).save_file(&request))?;
+        let (mut p, chosen) = (selection.path, selection.filter);
         // A name typed with no extension takes the one of the type chosen in the list.
         if p.extension().is_none() {
             p.set_extension(PICTURE_TYPES.get(chosen).map_or("exr", |t| t.1[0]));
@@ -117,17 +158,29 @@ impl Ui for WxUi {
         crate::encdialogs::setup(&self.frame, vault)
     }
 
-    /// A large file is read on a worker thread with a progress window and Cancel; a small one at once.
-    fn read_file(&self, path: &Path) -> std::io::Result<Vec<u8>> {
-        const LARGE: u64 = 16 * 1024 * 1024;
-        let size = std::fs::metadata(path)?.len();
-        if size < LARGE {
-            return std::fs::read(path);
+    fn write_file(&self, job: notepp_core::save_job::SaveJob) -> notepp_core::error::Result<()> {
+        let (job, warning) = crate::widgets::progress::run(&self.frame, "Saving", "Checking the document encoding...", move |_| {
+            let warning = job.encoding_warning();
+            (job, warning)
+        })
+        .ok_or(notepp_core::error::Error::Cancelled)?;
+        if let Some(warning) = warning
+            && !self.ask_yes_no(&warning)
+        {
+            return Err(notepp_core::error::Error::Cancelled);
         }
+        crate::widgets::progress::run_to_completion(&self.frame, "Saving", "Converting and saving the document...", move |p| job.run(&|| p.cancelled()))
+    }
+
+    /// Metadata and reads always run on a worker: a small file can still live on slow storage.
+    fn read_file(&self, path: &Path) -> std::io::Result<Vec<u8>> {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         let (owned, title) = (path.to_path_buf(), format!("Opening {name}"));
-        crate::widgets::progress::run(&self.frame, &title, "Reading the file...", move |p| read_in_chunks(&owned, size, p))
-            .unwrap_or_else(|| Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled")))
+        crate::widgets::progress::run(&self.frame, &title, "Reading the file...", move |p| {
+            let size = std::fs::metadata(&owned)?.len();
+            read_in_chunks(&owned, size, p)
+        })
+        .unwrap_or_else(|| Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled")))
     }
 }
 

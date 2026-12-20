@@ -6,27 +6,35 @@ before any non-trivial change.
 
 ## Crates
 
-Two Cargo workspaces, because the wxWidgets build needs a different toolchain (MinGW GCC, libclang, the GNU Rust target)
-than the portable core.
+Three Cargo workspaces keep the portable core, shipping wx build and optional GPUI application/adapter independently buildable.
+The Windows native workspaces use the GNU Rust target and MinGW; wx also needs libclang.
 
 ```
 <repo>/Cargo.toml          workspace 1 (plain cargo)
   crates/core              notepp-core   no UI, no OS code
+  crates/ui-contract       notepp-ui-contract   std-only presentation contracts; no editor or toolkit
 wx/Cargo.toml              workspace 2 (see wx/README.md for the toolchain)
   crates/ui-kit            ui-kit        themed components; no editor or business logic
   crates/app               notepp-wx     the application; composes core and ui-kit
 vendor/wxdragon-sys        patched glue (adds Scintilla's direct function and pointer)
+ui-gpui/Cargo.toml          workspace 3
+  .                        notepp-ui-gpui, Kit presentation adapter and standalone gallery
+  app                      notepp-gpui, additive native application using the extracted Rust text model
 ```
 
 A `syntax` crate does not exist: Scintilla and Lexilla highlight, and the text lives in Scintilla, so there is no buffer
-or token stream to extract. The language registry (`lang.rs`, `lexer.rs`, `functions.rs`, `complete.rs`) is in `core`.
+or token stream to extract from that shipping engine. The GPUI application instead owns its extracted Rust text
+model; it does not call the Scintilla protocol. The language registry (`lang.rs`, `lexer.rs`, `functions.rs`, `complete.rs`) is in `core`.
 
 ### Dependency rules
 
 | Crate | May depend on | Must not depend on |
 |---|---|---|
 | `notepp-core` | std, pure libraries (serde, regex, crypto, HTTP client) | any UI toolkit (`wxdragon`, ...), `ui-kit`, the app |
-| `ui-kit` | `wxdragon`, `wxdragon-sys`, `serde_json` | `notepp-core`, the app |
+| `notepp-ui-contract` | std | GUI frameworks, editor core, backend kits, the app |
+| `ui-kit` | `notepp-ui-contract`, `wxdragon`, `wxdragon-sys`, `serde_json` | `notepp-core`, the app |
+| `notepp-ui-gpui` | `notepp-ui-contract`, GPUI Kit, platform-native window APIs | `notepp-core`, wx kit, shipping app |
+| `notepp-gpui` | `notepp-core`, `notepp-ui-gpui`, GPUI Kit, platform services | wx kit, shipping app, wx engine |
 | `notepp-wx` (app) | `notepp-core`, `ui-kit`, `wxdragon` | nothing (it is the top) |
 
 `scripts/check-architecture.sh` enforces this from `cargo tree` and a source scan. The kit cannot name the core, so the
@@ -42,8 +50,157 @@ imports (`form::PROBLEM_SINK`).
 | Command dispatch for commands that need only the workspace | core (`dispatch`) | `command_core` |
 | Typed errors | core (`error`) | one `Error` enum, `thiserror` |
 | Checked numeric conversions | core (`num`), ui-kit (`num`), app (`platform::wx`) | casts are allowed only in the adapters |
-| Theme tokens and hub, components, native window services | ui-kit | `theme`, `components/`, `native/` |
+| Theme tokens, geometry, form/settings/chrome models, dialog/control/window ports, progress | ui-contract | std-only, independently testable |
+| Theme hub and native fonts, component rendering, native window services | ui-kit | `theme`, `components/`, `backend/`, `native/` |
 | Window, chrome, dialogs, panels, handlers, platform actions | app | `app.rs`, `chrome.rs`, `command.rs`, `handlers.rs`, `platform/` |
+
+## Replaceable presentation adapters
+
+The target is a framework-independent application core with narrow presentation contracts, not a universal widget
+factory. `notepp-ui-contract` is a root-workspace crate that any future backend can use without compiling wxWidgets
+or importing editor logic. The existing wx kit is the first consumer; its native controls, layout, drawing,
+accessibility and event loop remain backend-owned. Core commands and the effective key map stay authoritative.
+
+The common presentation boundary contains:
+
+| Contract | wx implementation / real consumer |
+|---|---|
+| Theme palettes, spacing, fonts-as-data, roles and paint look | `ui-kit::theme` re-exports tokens; `WxFonts` creates native resources; its hub owns subscriptions |
+| Pointer state, geometry, menu navigation/placement, quick-pick filtering, list update plans | Existing kit components consume the shared implementations through compatibility re-exports |
+| Tab/chrome data and events, tab scrolling/layout, accessibility intent and keyboard movement | Native bars render the models and expose them through the OS accessibility bridge |
+| Declarative forms, values, layout validation and settings pages | Native form/settings renderers; custom areas and behaviour hooks are generic backend extensions |
+| `Control`, `TextValue`, `Action`, `Input`, `Toggle`, `List` | Themed wx handles implement these ports in `backend`; the Library uses common activation/input/list events and control availability |
+| Window title, client metrics/state and guarded close requests | `backend::WxWindow`; the main title and tray exit use the port, preserving ordinary close guards |
+| Typed dialog requests/results, file filters and completion delivery | `ask::WxDialogs`; workspace open/save/picture pickers use typed filters and the Library folder flow uses `Dialogs::present` |
+| Shared progress snapshots and monotonic cooperative cancellation | The existing wx progress renderer; a request never decides a job's outcome or undoes a committed write |
+
+Capability methods take an explicit backend context: wx uses `()`, while a context-driven renderer can provide its
+own window/application context without a global UI singleton. Events use UI-thread callbacks, not `Send`/`Sync` native
+handles. Dialog completion is callback-based and may happen after `present` returns. An adapter must complete once,
+including on owner destruction. The wx-only blocking bridge remains for the existing synchronous `workspace::Ui`;
+it is not a requirement for a future GPUI renderer.
+
+`UiError` distinguishes detached owners, invalid input, unsupported capabilities and backend failures. Native dialog
+failure is not cancellation; acceptance without a path/filter/font is an error. Legacy wx forms keep their existing
+facade, with errors explicitly reported. Contract dependencies (including dev/build edges) and source imports are
+guarded, and design-token checks include the shared crate. Tab layout receives explicit owner metrics rather than
+reading a process-global theme.
+
+This completes the common-contract/wx-adapter layer, not a GPUI port of the application. The wx application remains
+the native composition root; its sizers, native resource creation, lifecycle/event-loop integration, OS accessibility,
+custom painting, embedded web views and advanced editor widget are backend implementations, not shared widget
+factories. `Workspace<S>` still speaks the isolated Scintilla protocol through `sci::Send`; a GPUI text model requires
+an editor adapter or a separate semantic-editor migration, not a pretend interchangeable widget. The optional GPUI
+adapter below does not introduce shipping backend selection, application cutover, a pixel-identical rendering claim
+or a worktree merge.
+
+### GPUI Kit adapter on main
+
+The independent `ui-gpui` workspace implements typed, weak, owner-window-bound control ports with real Kit
+Button/Input/Checkbox/virtual List entities. Parents retain render entities; explicit `GpuiContext` supplies
+the current window/application. Callback bridging re-enters that window after entity borrows end. List selection
+and activation preserve the existing single-click versus double-click/Enter distinction.
+
+The adapter also renders the shared form/settings models, tab/toolbar/menu/header/status/notice chrome,
+quick-pick ranking/navigation and progress snapshots. Native settings extensions stay generic and backend-owned.
+Progress cancellation remains separate from a committed worker result. Disabled virtual lists retain their model
+but replace the interactive presentation with disabled Kit rows, including removal from keyboard traversal.
+
+Settings layout/search/navigation use Kit Settings/SettingsState, SettingPage/Group/Item and SettingField.
+Live controls, typed integer validation, application vetoes and generation-bound custom reports remain adapter-owned.
+The persistent Kit-state observer survives page replacements. Nested page titles carry their parent path.
+Kit TabBar/Tab and StatusBar own their presentation; scrollable PopupMenu owns menu navigation and dismissal.
+The per-window menu command/mnemonic/swatch bridge remains because Kit AppMenuBar consumes global app menus.
+Form geometry is translated into responsive rows, not absolute native positions; group bounds become compact
+headings. Search/picker views own scoped navigation contexts so application bindings cannot consume Escape
+before local dismissal. Auxiliary panels remain bounded to their owner viewport; accessible labels retain
+complete list content even when its visible presentation is truncated.
+Settings use Kit's content-width stacking rather than window-width guesses, with bounded short-value fields.
+Search keeps task-related field pairs together and owns presentation-only advanced disclosure state separately
+from effective search options. Library uses an engine container query for its folder/notes split, so docked
+content responds to its available space rather than the size of the enclosing desktop window.
+
+`GpuiWindow` reports logical viewport/DPI and native visibility/minimized/maximized state and shares one close
+guard between native and port requests. Platform modules isolate OS handles/FFI; independent accessible naming
+and reversible input enablement use scoped extensions to the already-vendored engine.
+`GpuiDialogs` serializes prompts, distinguishes cancellation/errors and completes exactly once on owner destruction,
+including late replies. Native messages/folder selection coexist with Kit owner-modal file/choice/color/font
+pickers where the native API would lose contract data. File scanning/validation and font enumeration run off-thread.
+File selections preserve exact native paths and the save filter; confirming replacement never writes the file.
+`theme::apply` reuses shared palette/typography without applying physical DPI twice.
+
+Window services support Windows, macOS and X11/XWayland; native Wayland is not enabled. Unsupported OS handles
+and headless windows report typed capability errors instead of fabricated native state.
+The `app` member now provides actual document tabs, Rust editor/input, safe file IO, background recovery,
+find/replace, Library, preferences and registry-driven commands through this adapter. Each document owns one
+authoritative undoable model; file-job completion is bound to document identity and revision, not the current tab.
+The app's review profile is separate from the shipping profile, and failed recovery blocks silent replacement.
+Licensed model attribution stays beside the extracted source. Kit's platform backend already supplies the native
+Windows manifest, so the app does not embed a conflicting second manifest.
+
+The approved Wry 0.58.2 child-webview adapter lives in `ui-gpui/app/src/platform/webview`.
+The owner retains its web context and browser; queued callbacks re-enter GPUI without borrowing native entities.
+A confined custom protocol serves only named retained assets on workers, with 16 MiB resource and eight-request
+admission limits. It exposes no general file/document URL capability. IPC validates the exact trusted page and
+current document/revision; JSON changes go through the undoable editor model. Preview snapshots use the portable
+renderer on workers, and native surfaces hide for inactive documents, overlays, dialogs and document jobs.
+Browser data is isolated from shipping profiles; raw HTML cannot execute scripts or request privileged IPC.
+Owner-bound Kit menus use the existing GPUI Fast deferred popup host when the platform supports it and the
+Kit beyond-window preference is enabled. These menus render on separate native surfaces above webviews;
+their overlay event no longer hides the underlying preview or media tab. A small vendored-engine query
+exposes actual popup-host capability so in-window fallback still hides native children. Dialog/job guards
+remain independent. Bound media pointer/focus events dismiss the menu in that media host's owning window
+without restoring a prior GPUI focus target; browser-child presses do not reach GPUI's outside-click handler.
+Linux/X11 uses Wry's required GTK initialization/event pump. Windows, macOS and Linux
+still need native acceptance.
+
+This additive application is not full feature parity or a shipping switch. Original-feature restoration is
+being integrated in separate application modules, preserving core command IDs, effective shortcuts and the
+authoritative undoable text model. The original plain menu tree is cached once, with recent/favourite/window
+data refreshed without rebuilding its thread-local arena; the portable toolbar layout feeds the same Kit chrome.
+Markdown dropdowns use measured, owner-bound popup controls. Typed PDF bindings reuse the approved Wry graph.
+Development resources remain repository-owned; separate GPUI packaging validates sibling resources and uses
+an isolated per-user profile, refusing damaged packages rather than silently using development resources.
+Integrated tests and native platform/feature acceptance remain required before any parity or shipping claim.
+See [the adapter guide](../ui-gpui/README.md) for composition, scoped source patches and native acceptance limits.
+
+Column insertion validates the whole batch before one authoritative model/history change. Its forward/inverse
+position maps preserve styles through undo/redo; validation reads document length once, not once per selected line.
+Compare uses the original portable side-by-side HTML renderer in a readonly auxiliary Preview surface, with no
+document save/recovery/layout identity. Its visibility follows the same active-page and overlay guards.
+
+Media close/move first flushes the latest retained scene. Native-host release failures retain the owning window
+and model, and final exit cannot remove the main owner before every float releases. A successful write of an old
+snapshot leaves newer edits dirty. Shared encryption/preferences remain profile-scoped while per-instance
+recovery and browser state stay session-scoped.
+
+## Personal library service
+
+`core::library` provides UI-free, read-only Markdown snapshots for the native Personal Library tab on main. It uses existing
+Rust dependencies, not another application's frontend or vault write APIs. Discovery retains exact native path identities,
+includes empty folders and reads `.md`/`.markdown` case-insensitively by extension. Dot-prefixed entries, non-Markdown files and
+symbolic links are excluded; the selected root is resolved once. This is a local discovery policy, not a filesystem sandbox.
+
+Call snapshot/search on a worker with `Progress` cancellation; no worker/runtime or persistent cache is created internally.
+A snapshot is returned only after full successful discovery. Any directory/read/UTF-8/limit failure returns an error naming
+the affected path; cancelled operations return no partial results. A previously returned snapshot remains a historical view,
+not evidence that refresh succeeded. Refresh rereads content rather than trusting timestamps; saves remain editor-owned.
+Discovery is not a filesystem transaction: concurrent external writes may require another refresh.
+
+Snapshots enforce 8 MiB per note and 64 KiB of UTF-8 per line, plus 8,000 notes and 64 MiB aggregate source bytes.
+The aggregate source bound is not a whole-process RAM guarantee. Note titles use the first Markdown heading or filename;
+inline hashtag extraction reuses `brain::tags_in` on parsed prose, excluding code and YAML metadata.
+Search matches all literal words across path/title/content plus all exact selected tags, without a query language.
+The wx app's `library` module owns kit controls and one cancellable scan/search worker, polled by the existing UI clock.
+Results are virtual lists; selected notes open through the normal editor path. A cancelled worker's result is discarded
+even if computation already finished. Refresh clears old results before scanning, so a failed scan cannot present stale
+content as current. Closing the Library cancels its job; shutdown joins it before destroying native controls.
+
+`TabKind::Library` is a singleton native page with no Scintilla document or writable payload. Core save entry points reject
+it before pickers/writes; recovery omits it while retaining document indices. It cannot dock/float or receive agent
+text/scene mutations. `Settings::library_folder` remembers the selected root, not note content. The page itself is
+ephemeral and reopens through View > Personal Library. Refresh is explicit after editor saves or external changes.
+YAML frontmatter tag interpretation, persistent indexes and library-owned note mutations are not implemented.
 
 ## The command system
 
@@ -80,7 +237,8 @@ Text mutations are done through the workspace, which sends Scintilla messages, s
 
 ## Theme and components
 
-`ui-kit/src/theme.rs` is the one source of colours, spacing, radii and fonts. Components read it (custom-painted ones
+`crates/ui-contract/src/theme.rs` is the one source of colours, spacing, radii and font tokens; `ui-kit/src/theme.rs`
+re-exports it and owns the wx runtime/native-font extension. Components read it (custom-painted ones
 through `Look`, native ones through `theme::adopt`), and a test fails the build if a colour or font is written anywhere
 else. See `docs/ux.md` for the visual rules and `crates/ui-kit/examples/gallery.rs` for every component on screen.
 
@@ -193,19 +351,56 @@ Preview-loaded initialization also runs from the deferred main loop, never insid
 Preview DOM IDs must not shadow library module globals such as `exports`: browsers expose IDs on `window`, and JSONEditor's UMD loader can mistake a toolbar element for CommonJS exports. The export toolbar uses `preview-exports`; browser regressions load JSONEditor after Markdown exports and verify tree updates, document switching and syntax-error recovery.
 
 wxWidgets is single-threaded: all UI is on the main thread. Work that can take long runs on a worker thread and hands
-its result back through a shared slot that the half-second timer (`wire_timers`, the Stream job) polls. Two patterns:
+its result back through a shared slot that the half-second UI clock (`wire_timers`, the Stream job) polls. Two patterns:
 
 - **Modeless, polled:** the worker reports progress through atomics and leaves its outcome in an `Arc<Mutex<Option<_>>>`.
   Find in Files (`in_files.rs`, `search::SearchProgress`, its button becomes Stop), the Quick Open file listing
   (`files::FileIndex`), folder reads of the workspace tree (`tree_reader.rs`), the session autosave write
-  (`Session::save_in_order`, tickets keep writes in order), the update check and download, HTTP requests.
-- **Modal with progress:** `ui_kit::progress::run` runs a job on a worker and, after 300 ms, shows a progress window
-  whose Cancel the job sees (`Progress::cancelled`). Hashing files, reading files over 16 MB (`Ui::read_file`).
+  (`session::writer::Writer`, one in-flight capture with per-destination commit tickets), the update check and download, HTTP requests.
+- **Modal with progress:** `ui_kit::progress::run` runs a job on a worker and, after 100 ms, shows a progress window
+  whose Cancel the job sees (`Progress::cancelled`). Hashing files and all file reads, including metadata (`Ui::read_file`).
+  Saves hand an owned `SaveJob` to `Ui::write_file`: encoding checks, conversion, encryption and staging run on workers.
+  Application-modal progress and the workspace borrow prevent editing/tab switching before adoption. Committing jobs use
+  `run_to_completion`, which preserves a successful outcome if Cancel arrives after atomic replacement.
   The Passwords dialog's `work` loop is the same idea inside its own form; Cancel ends a `bw` call or download
   (`bitwarden::cancel`).
 
 Still on the UI thread: putting text into Scintilla (it must be), Find All in the current document (its result list is
-virtual, so 20,000 hits list in milliseconds), and Log Follow polls, which read at most 512 KB each.
+virtual, so 20,000 hits list in milliseconds), editor-owned save/recovery capture, and Log Follow polls, which read at most
+512 KB each. Incremental recovery captures at most one complete buffer or retained entry per UI turn, refusing
+replacement above 8 MiB per buffer or 64 MiB total. Text edits do not restart a pass; changed tab ownership does.
+Only one capture or writer is active, with no queued full snapshots. Final close freezes editing, waits for the
+previous writer before allocating another capture, and yields between buffers through progress UI.
+
+`ui_kit::clock::Clock` owns a paused/startable worker and coalesces at most one posted UI tick. Unlike Windows
+`WM_TIMER` or the SDK's idle-only callback queue, its native `wxApp::CallAfter` wake-up continues under sustained
+input. Callbacks remain in a UI-thread registry; workers carry only ids and an atomic pending flag. Drop unregisters,
+disconnects and joins before native teardown. `defer::later` deliberately remains a generation-bounded, delayed
+timer: immediately reposting a close retry from wx's pending-event drain can livelock a nested WebView operation.
+Deferred work is scoped to its owner's DPI and discarded after owner destruction.
+
+Recovery loading distinguishes absent files from read, format and version failures. A save retains the preceding valid
+primary as `session.json.bak`; damaged primaries are copied to unique `.bad` files before replacement, and an unreadable or
+unpreservable primary blocks replacement. Startup reports failures and offers the backup explicitly. Unrestored entries
+remain opaque or parked, even when their disk path is reopened. Protected captures are zeroizing, nonserializable inputs;
+only successful encryption of every protected buffer produces a writable `Session`. The window owns writer outcomes,
+throttles repeated error notices and retains the current recovery problem in the status bar until a successful write.
+
+## Native lifetime and monitor changes
+
+Close requests that encounter a document/WebView borrow are coalesced and retried, preserving forced-close intent.
+Cancellation restores each document's original read-only state and re-enables all windows; close-to-tray does likewise.
+Accepted exit stops owned clocks/timers, capture hotkey and background producers, joins recovery, clears notices,
+popups and deferred work, releases Scintilla references while their views exist, detaches page IPC/scripts and
+callbacks, destroys floating windows and tray resources, then destroys the main frame. Native callback quiescing
+preserves DESTROY handlers so toolkit handles are invalidated. Normal exit returns through wx cleanup, not process exit.
+
+The Windows manifest enables PerMonitorV2 with fallback together with runtime handling. Native event dispatch supplies
+the owning window's scale; deferred construction uses `theme::in_window`, and independent top-level windows never share
+a mutable process scale. wxWidgets rescales native controls/sizers/fonts; editor margins refresh per view on size/DPI
+changes with a clock fallback. GTK/Cocoa retain logical-coordinate scaling. Toasts reflow using owner metrics, show
+without activation, and publish Windows MSAA, GTK ATK or Cocoa accessibility announcements. Physical mixed-DPI,
+screen-reader and non-Windows acceptance remain separate from compilation and model tests.
 
 The Settings window is data-driven: the app builds `Page`/`Row` values from `Settings` (`settings_window.rs`) and gets each change back as a key and a `Value`, which a pure `apply_value` writes into `Settings`.
 

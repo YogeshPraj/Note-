@@ -42,33 +42,7 @@ const DRAG_EDGE: i32 = 16;
 /// How often dragging a tab against the edge scrolls by one tab.
 const AUTO_SCROLL: Duration = Duration::from_millis(120);
 
-/// What the user did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TabEvent {
-    Select(usize),
-    Close(usize),
-    New,
-    /// A tab was dragged from one position to another.
-    Move(usize, usize),
-    /// Right-click on a tab at (x, y) in the strip.
-    Context(usize, i32, i32),
-}
-
-/// One tab as the strip draws it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Tab {
-    pub title: String,
-    pub dirty: bool,
-    /// Small pill shown before the title (e.g. "wb").
-    pub badge: Option<&'static str>,
-    pub pinned: bool,
-    /// The colour mark of the tab.
-    pub color: Option<(u8, u8, u8)>,
-    /// Nesting depth in a vertical strip (indents the row); 0 elsewhere.
-    pub level: u8,
-    /// On screen in another pane: a line under the tab says so.
-    pub beside: bool,
-}
+pub use notepp_ui_contract::chrome::{Tab, TabEvent};
 
 struct Drag {
     from: usize,
@@ -167,9 +141,13 @@ impl TabStrip {
             keys.on_moved(move |i| scroll_into_view(&st, i));
         }
         let (p, st) = (strip.panel, strip.st.clone());
-        crate::theme::subscribe(move |t| {
+        crate::theme::subscribe_while(move |t| {
+            if !p.is_valid() {
+                return false;
+            }
             st.borrow_mut().look = t.look();
             p.refresh(false, None);
+            true
         });
         strip
     }

@@ -12,6 +12,43 @@ pub mod web_pdf;
 #[cfg(windows)]
 mod windows;
 
+/// Detach UI callbacks while all native children and DESTROY-based handle tracking remain valid.
+pub fn quiesce(window: &impl wxdragon::prelude::WxWidget) {
+    unsafe { wxdragon_sys::wxd_Window_Quiesce(window.handle_ptr()) };
+}
+
+/// Wake queued UI callbacks even while continuous input prevents idle processing.
+pub fn wake_callbacks() {
+    unsafe { wxdragon_sys::wxd_App_QueueCallbacks() };
+}
+
+/// Scale of the window whose native callback is currently running, including nested modal callbacks.
+pub fn event_scale() -> f64 {
+    unsafe { wxdragon_sys::wxd_Event_UiScale() }
+}
+
+/// This window's physical-pixel layout scale, independently of other top-level windows.
+pub fn window_scale(window: &impl wxdragon::prelude::WxWidget) -> f64 {
+    unsafe { wxdragon_sys::wxd_Window_UiScale(window.handle_ptr()) }
+}
+
+/// Show a notification without activating its top-level window on any supported platform.
+pub fn show_without_activating(window: &impl wxdragon::prelude::WxWidget) {
+    unsafe { wxdragon_sys::wxd_Window_ShowWithoutActivating(window.handle_ptr()) };
+}
+
+#[cfg(not(windows))]
+pub(crate) fn announce_alert(window: &impl wxdragon::prelude::WxWidget, text: &str) {
+    let text = match std::ffi::CString::new(text.replace('\0', "\u{fffd}")) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("Cannot announce notification: {error}");
+            return;
+        }
+    };
+    unsafe { wxdragon_sys::wxd_Window_AnnounceAlert(window.handle_ptr(), text.as_ptr()) };
+}
+
 pub trait Native: Sync {
     /// Dark or light title bar for a top-level window, and the matching native theme for all its controls.
     fn style_window(&self, _window: isize, _dark: bool) {}

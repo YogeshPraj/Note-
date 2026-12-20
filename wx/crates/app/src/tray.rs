@@ -1,5 +1,5 @@
-//! The system tray: the window's close button sends Note++ there instead of ending it, and a double-click on its icon
-//! (or a second launch) brings the window back. File > Exit, the tray menu's Exit and an installing update end it.
+//! The system tray: the window's close button sends Note++ there instead of ending it. Its Open menu item, a second
+//! launch or a supported double-click brings it back. File > Exit, the tray menu's Exit and an installing update end it.
 
 use std::cell::{Cell, RefCell};
 
@@ -13,15 +13,26 @@ const EXIT: i32 = 2;
 /// The side of the picture the tray icon is made from (the system scales it to its own size).
 const ICON_SIDE: u32 = 32;
 
+struct TrayIcon {
+    icon: TaskBarIcon,
+    // The native icon borrows this template and copies it each time its popup opens.
+    _menu: Menu,
+}
+
 thread_local! {
-    static ICON: RefCell<Option<TaskBarIcon>> = const { RefCell::new(None) };
+    static ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
     static QUITTING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// End the program: the close request that follows is not sent to the tray.
 pub fn quit(frame: &Frame) {
     QUITTING.with(|q| q.set(true));
-    frame.close(false);
+    let frame = *frame;
+    crate::widgets::defer::later(&frame, move || {
+        if let Err(error) = crate::widgets::contract::window::Window::request_close(&crate::widgets::backend::WxWindow::new(frame), &mut ()) {
+            crate::app::trace(0, &format!("Closing the window: {error}"));
+        }
+    });
 }
 
 /// The program is not ending after all (the user declined to lose unsaved text).
@@ -39,7 +50,16 @@ pub fn wanted(can_veto: bool) -> bool {
 pub fn remove_icon() {
     ICON.with(|i| {
         if let Some(icon) = i.borrow().as_ref() {
-            icon.remove_icon();
+            icon.icon.remove_icon();
+        }
+    });
+}
+
+pub(crate) fn shutdown() {
+    ICON.with(|slot| {
+        if let Some(icon) = slot.borrow_mut().take() {
+            icon.icon.remove_icon();
+            icon.icon.destroy();
         }
     });
 }
@@ -55,7 +75,7 @@ pub fn hide(app: &Shared, frame: &Frame) -> bool {
     let shown = ICON.with(|i| {
         let mut slot = i.borrow_mut();
         let icon = slot.get_or_insert_with(|| make_icon(app));
-        icon.set_icon(&bitmap, "Note++")
+        icon.icon.set_icon(&bitmap, "Note++")
     });
     if shown {
         frame.show(false);
@@ -73,22 +93,16 @@ pub fn restore(frame: &Frame) {
     remove_icon();
 }
 
-fn make_icon(app: &Shared) -> TaskBarIcon {
+fn make_icon(app: &Shared) -> TrayIcon {
     let icon = TaskBarIcon::builder().build();
     let frame = app.borrow().frame;
-    icon.on_left_double_click(move |_| restore(&frame));
-    icon.on_right_up(move |_| {
-        let mut menu = Menu::builder().append_item(OPEN, "Open Note++", "").append_separator().append_item(EXIT, "Exit", "").build();
-        ICON.with(|i| {
-            if let Some(icon) = i.borrow().as_ref() {
-                icon.popup_menu(&mut menu);
-            }
-        });
-    });
+    crate::platform::wx::bind_tray_restore(&icon, frame);
+    let mut menu = Menu::builder().append_item(OPEN, "Open Note++", "").append_separator().append_item(EXIT, "Exit", "").build();
+    icon.set_popup_menu(&mut menu);
     icon.on_menu(move |e| match e.get_id() {
         OPEN => restore(&frame),
         EXIT => quit(&frame),
         _ => {}
     });
-    icon
+    TrayIcon { icon, _menu: menu }
 }

@@ -21,6 +21,7 @@
 .DS_Store
 Thumbs.db
 *.log
+__pycache__/
 .claude/*
 !.claude/settings.json
 # Code-signing private key; the public .cer is committed, the .pfx must stay local.
@@ -35,4 +36,6 @@ rust-port-iced/
 /wx-spike/target/
 
 /wx/target/
+/ui-gpui/target/
+/ui-gpui/app/target/
 /spike/winui/target/

@@ -24,6 +24,12 @@ pub(super) struct Float<S> {
 }
 
 impl<S: Send> Workspace<S> {
+    pub(super) fn release_float_views(&mut self) {
+        for floating in self.floats.drain(..) {
+            Self::rest(&floating);
+        }
+    }
+
     /// How many tabs are in the strip. The rest float.
     pub fn main_count(&self) -> usize {
         self.tabs.len() - self.floats.len()
@@ -76,7 +82,7 @@ impl<S: Send> Workspace<S> {
     /// Can tab `i` float? It must be in the strip, and leave a tab for the main window.
     pub fn can_float(&self, i: usize) -> bool {
         let docked = self.docked_index();
-        i < self.main_count() && (0..self.main_count()).any(|j| j != i && Some(j) != docked)
+        i < self.main_count() && self.tabs[i].kind != TabKind::Library && (0..self.main_count()).any(|j| j != i && Some(j) != docked)
     }
 
     /// Does the main window show a whiteboard or a picture? `is_page` is about where the keyboard is, which can be a

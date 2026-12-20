@@ -360,7 +360,7 @@ fn floating_windows_come_back_from_the_session() {
     let id = ws.tabs[0].id;
     ws.float_tab(0, Some(window()));
     ws.set_float_rect(id, RECT);
-    let saved = ws.snapshot();
+    let saved = ws.snapshot().unwrap();
     assert_eq!(saved.floats.len(), 1);
     let f = saved.floats[0];
     assert_eq!(saved.tabs[f.tab].path.as_deref(), Some("a.txt"));

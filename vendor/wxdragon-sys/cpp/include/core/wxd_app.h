@@ -45,6 +45,10 @@ wxd_App_GetVendorDisplayName(const wxd_App_t* app, char* out, size_t out_len);
 WXD_EXPORTED void
 wxd_App_ProcessCallbacks();
 
+// Wake the Rust callback queue through a normal posted event, not idle/WM_TIMER priority.
+WXD_EXPORTED void
+wxd_App_QueueCallbacks();
+
 // New function to free an array of integers allocated by C++
 WXD_EXPORTED void
 wxd_free_int_array(int* ptr);

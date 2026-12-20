@@ -2,8 +2,10 @@
 
 use super::*;
 
-/// One timer for every periodic job, and saving the session when the window closes.
+/// One owned timer for every periodic job, and saving the session when the window closes.
 pub(super) fn wire_timers(app: &Shared, frame: Frame) {
+    super::dpi::wire(app, frame);
+    super::recovery::wire(app, frame);
     // One timer drives every periodic job; the schedule says how often each runs.
     #[derive(Clone, Copy, PartialEq)]
     enum Job {
@@ -15,16 +17,20 @@ pub(super) fn wire_timers(app: &Shared, frame: Frame) {
         Autosave,
     }
     let schedule = Schedule::new(500).every(Job::Stream, 500).every(Job::Clipboard, 1000).every(Job::Autosave, 10_000);
-    let ticker = Timer::new(&frame);
-    let a = app.clone();
+    let a = Rc::downgrade(app);
     let beat = std::cell::Cell::new(0u64);
-    let base = crate::platform::wx::to_i32(schedule.base_ms());
-    ticker.on_tick(move |_| {
+    let ticker = crate::widgets::clock::Clock::new(frame, std::time::Duration::from_millis(u64::from(schedule.base_ms())), move || {
+        let Some(a) = a.upgrade() else { return };
         beat.set(beat.get() + 1);
         let Ok(mut app) = a.try_borrow_mut() else { return };
+        if app.lifecycle.closing {
+            return;
+        }
         for job in schedule.due(beat.get()) {
             match job {
                 Job::Stream => {
+                    app.poll_dpi();
+                    app.poll_session_write();
                     app.update_poll();
                     app.mcp_retry();
                     app.check_inbox();
@@ -32,6 +38,7 @@ pub(super) fn wire_timers(app: &Shared, frame: Frame) {
                     app.stream_tick();
                     app.in_files_poll();
                     app.file_index.poll();
+                    app.poll_library();
                     crate::tree_reader::poll(&app.panels.tree);
                 }
                 Job::Clipboard => {
@@ -41,9 +48,15 @@ pub(super) fn wire_timers(app: &Shared, frame: Frame) {
                 Job::Autosave => app.autosave_session(),
             }
         }
+    })
+    .and_then(|ticker| {
+        ticker.start()?;
+        Ok(ticker)
     });
-    ticker.start(base, false);
-    std::mem::forget(ticker);
+    match ticker {
+        Ok(ticker) => app.borrow_mut().lifecycle.clocks.push(ticker),
+        Err(error) => app.borrow().ui.error(&format!("Cannot start periodic background work: {error}")),
+    }
     wire_close(app, frame);
 }
 
@@ -51,38 +64,15 @@ fn wire_close(app: &Shared, frame: Frame) {
     // The close button sends the window to the tray (the session is saved first: if the program is then ended from
     // outside, nothing is lost). Ending it for real saves the session too; unsaved text comes back next time.
     let a = app.clone();
+    let pending = Rc::new(std::cell::Cell::new(None));
     frame.on_close(move |e| {
-        if let Ok(mut app) = a.try_borrow_mut() {
-            let kept = app.save_session();
-            let lost = app.ws.unrecoverable(kept);
-            let request = if let WindowEventData::General(ev) = &e { Some(*ev) } else { None };
-            if let Some(ev) = request
-                && crate::tray::wanted(ev.can_veto())
-            {
-                drop(app);
-                if crate::tray::hide(&a, &frame) {
-                    ev.veto();
-                    return;
-                }
-            }
-            // Ending for real: say so when unsaved text would not come back (the session file cannot hold it).
-            if !lost.is_empty() {
-                let veto = if let WindowEventData::General(ev) = &e { ev.can_veto().then_some(*ev) } else { None };
-                if let Some(ev) = veto {
-                    let names = lost.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
-                    let msg = format!("These have unsaved changes that cannot be kept for next time: {names}.\n\nExit and lose them?");
-                    if !crate::widgets::ask::yes_no(&frame, "Note++", &msg, false) {
-                        crate::tray::cancel_quit();
-                        ev.veto();
-                        return;
-                    }
-                }
-            }
-            crate::tray::remove_icon();
-            // The session is written and nothing runs after the main loop, so the program ends here. Taking the windows
-            // and their web views down one by one crashed now and then (twice in about 30 test runs, cause not found).
-            std::process::exit(0);
+        let WindowEventData::General(ev) = &e else {
+            e.skip(true);
+            return;
+        };
+        if ev.can_veto() {
+            ev.veto();
         }
-        e.skip(true);
+        super::lifecycle::request_close(&a, frame, !ev.can_veto(), &pending);
     });
 }

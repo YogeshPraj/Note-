@@ -4,6 +4,9 @@ use super::*;
 
 impl<S: Send> Workspace<S> {
     pub fn save_as(&mut self, ui: &dyn Ui) -> bool {
+        if !self.allow_document_save(ui) {
+            return false;
+        }
         let t = &self.tabs[self.active];
         let suggested = match t.kind {
             TabKind::Whiteboard if !t.title.contains('.') => format!("{}.excalidraw", t.title),
@@ -18,6 +21,9 @@ impl<S: Send> Workspace<S> {
     /// Save to an already chosen destination, adopting it only for document saves.
     /// Word exports leave the current tab unchanged and return false, just like `save_as`.
     pub fn save_as_to(&mut self, ui: &dyn Ui, mut path: PathBuf) -> bool {
+        if !self.allow_document_save(ui) {
+            return false;
+        }
         if self.is_image() {
             path = crate::image::png_path(&path);
         }

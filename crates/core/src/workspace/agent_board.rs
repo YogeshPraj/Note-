@@ -92,7 +92,7 @@ impl<S: Send> Workspace<S> {
         if tool == "preview_diagram" {
             return self.agent_diagram(a).map(Some);
         }
-        let named = self.agent_tab(a).ok().map(|i| self.tabs[i].kind).filter(|k| *k != TabKind::Text);
+        let named = self.agent_tab(a).ok().map(|i| self.tabs[i].kind).filter(|k| matches!(k, TabKind::Whiteboard | TabKind::Image));
         let saving = tool == "save_document" && named.is_some();
         let Some(kind) = page_tools::kind_of(tool).or(named.filter(|_| saving)) else { return Ok(None) };
         let Some(spec) = tools::find(tool) else { return Ok(None) };

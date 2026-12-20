@@ -15,7 +15,7 @@ use crate::app::Shared;
 #[cfg(windows)]
 mod win {
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use notepp_core::shortcuts::Chord;
 
@@ -25,7 +25,8 @@ mod win {
     static WANTED: Mutex<[Option<Chord>; 2]> = Mutex::new([None, None]);
     /// The listening thread's id; 0 until it can be sent messages.
     static THREAD: AtomicU32 = AtomicU32::new(0);
-    static STARTED: Mutex<bool> = Mutex::new(false);
+    static WORKER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+    static STOPPING: AtomicBool = AtomicBool::new(false);
 
     const MOD_ALT: u32 = 0x1;
     const MOD_CONTROL: u32 = 0x2;
@@ -34,7 +35,7 @@ mod win {
     const WM_HOTKEY: u32 = 0x0312;
     /// Sent to the thread: register what is wanted now.
     const WM_APP: u32 = 0x8000;
-    const PM_NOREMOVE: u32 = 0;
+    const PM_REMOVE: u32 = 1;
 
     #[repr(C)]
     struct Msg {
@@ -52,9 +53,9 @@ mod win {
     unsafe extern "system" {
         fn RegisterHotKey(hwnd: isize, id: i32, modifiers: u32, vk: u32) -> i32;
         fn UnregisterHotKey(hwnd: isize, id: i32) -> i32;
-        fn GetMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
         fn PeekMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32, remove: u32) -> i32;
         fn PostThreadMessageW(thread: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
+        fn MsgWaitForMultipleObjectsEx(count: u32, handles: *const isize, timeout: u32, wake: u32, flags: u32) -> u32;
     }
 
     #[link(name = "kernel32")]
@@ -85,25 +86,16 @@ mod win {
         if let Ok(mut w) = WANTED.lock() {
             *w = chords;
         }
-        let Ok(mut started) = STARTED.lock() else { return };
-        if !std::mem::replace(&mut *started, true) {
-            std::thread::spawn(|| {
-                // SAFETY: plain calls; the message struct lives through them.
-                unsafe {
-                    let mut msg = Msg { hwnd: 0, message: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0, private: 0 };
-                    // Looking at the queue creates it, so messages can be posted to this thread.
-                    PeekMessageW(&raw mut msg, 0, 0, 0, PM_NOREMOVE);
-                    THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
-                    apply();
-                    while GetMessageW(&raw mut msg, 0, 0, 0) > 0 {
-                        if msg.message == WM_HOTKEY && (1..=2).contains(&msg.wparam) {
-                            PRESSED.fetch_or(1 << (msg.wparam - 1), Ordering::SeqCst);
-                        } else if msg.message == WM_APP {
-                            apply();
-                        }
-                    }
-                }
-            });
+        let Ok(mut worker) = WORKER.lock() else {
+            crate::app::trace(0, "Capture-key worker lock is poisoned");
+            return;
+        };
+        if worker.is_none() {
+            STOPPING.store(false, Ordering::SeqCst);
+            match std::thread::Builder::new().name("capture-keys".into()).spawn(listen) {
+                Ok(thread) => *worker = Some(thread),
+                Err(error) => crate::app::trace(0, &format!("Cannot start capture-key worker: {error}")),
+            }
             return;
         }
         let thread = THREAD.load(Ordering::SeqCst);
@@ -114,6 +106,54 @@ mod win {
             }
         }
     }
+
+    fn listen() {
+        unsafe {
+            let mut msg = Msg { hwnd: 0, message: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0, private: 0 };
+            PeekMessageW(&raw mut msg, 0, 0, 0, 0);
+            THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+            apply();
+            while !STOPPING.load(Ordering::SeqCst) {
+                if MsgWaitForMultipleObjectsEx(0, std::ptr::null(), 250, 0x04FF, 0x0004) == u32::MAX {
+                    crate::app::trace(0, &format!("Capture-key message wait failed: {}", std::io::Error::last_os_error()));
+                    break;
+                }
+                while !STOPPING.load(Ordering::SeqCst) && PeekMessageW(&raw mut msg, 0, 0, 0, PM_REMOVE) != 0 {
+                    if msg.message == WM_HOTKEY && (1..=2).contains(&msg.wparam) {
+                        PRESSED.fetch_or(1 << (msg.wparam - 1), Ordering::SeqCst);
+                    } else if msg.message == WM_APP {
+                        apply();
+                    }
+                }
+            }
+            UnregisterHotKey(0, 1);
+            UnregisterHotKey(0, 2);
+            THREAD.store(0, Ordering::SeqCst);
+        }
+    }
+
+    pub fn stop() {
+        STOPPING.store(true, Ordering::SeqCst);
+        let thread = THREAD.load(Ordering::SeqCst);
+        if thread != 0 && unsafe { PostThreadMessageW(thread, WM_APP, 0, 0) } == 0 {
+            crate::app::trace(0, &format!("Cannot wake capture-key worker: {}", std::io::Error::last_os_error()));
+        }
+        match WORKER.lock() {
+            Ok(mut worker) => {
+                if let Some(worker) = worker.take()
+                    && worker.join().is_err()
+                {
+                    crate::app::trace(0, "Capture-key worker panicked during shutdown");
+                }
+            }
+            Err(error) => crate::app::trace(0, &format!("Cannot join capture-key worker: {error}")),
+        }
+    }
+}
+
+pub(crate) fn stop() {
+    #[cfg(windows)]
+    win::stop();
 }
 
 /// Register the capture commands' shortcuts from `keymap` (call again whenever it changes).
@@ -146,7 +186,7 @@ pub(crate) fn start(app: &Shared, frame: wxdragon::prelude::Frame) {
             }
         });
         ticker.start(100, false);
-        std::mem::forget(ticker);
+        app.borrow_mut().keep_timer(ticker);
     }
     #[cfg(not(windows))]
     let _ = (app, frame);

@@ -2,15 +2,6 @@
 
 use super::*;
 
-/// What a Save As to a Word file made.
-pub(super) enum Word {
-    /// The target is not a Word file (or the tab is not text).
-    Other,
-    /// It is, and writing it failed or was refused (the user has been told).
-    Failed,
-    Bytes(Vec<u8>),
-}
-
 impl<S: Send> Workspace<S> {
     /// A Word file opens as Markdown in a new tab that is not a file: Save As then offers .md, and the Word file is never overwritten.
     pub(super) fn open_word_file(&mut self, ui: &dyn Ui, path: &Path, bytes: &[u8]) {
@@ -27,24 +18,6 @@ impl<S: Send> Workspace<S> {
             let old = self.tabs.remove(0);
             self.active -= 1;
             self.send(sci::SCI_RELEASEDOCUMENT, 0, old.doc);
-        }
-    }
-
-    /// The active Markdown tab as a Word file when path names one:
-    pub(super) fn word_bytes(&mut self, ui: &dyn Ui, path: &Path) -> Word {
-        if !crate::docx::is_docx_path(path) || self.tabs[self.active].kind != TabKind::Text {
-            return Word::Other;
-        }
-        if self.tabs[self.active].encrypted {
-            ui.error("This pad is encrypted, so it cannot be saved as a Word file.\n\nDecrypt it first.");
-            return Word::Failed;
-        }
-        match crate::docx::from_markdown(&sci::get_text(&self.sci)) {
-            Ok(b) => Word::Bytes(b),
-            Err(e) => {
-                ui.error(&format!("Cannot save {}\n\n{e}", path.display()));
-                Word::Failed
-            }
         }
     }
 }

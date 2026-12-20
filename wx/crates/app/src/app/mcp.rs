@@ -43,6 +43,9 @@ pub(super) fn wire_mcp(app: &Shared, frame: Frame) {
     timer.on_tick(move |_| {
         // While a dialog holds the app the calls wait, and fail after a while with a message that says why.
         let question = a.try_borrow_mut().ok().and_then(|mut app| {
+            if app.lifecycle.closing {
+                return None;
+            }
             app.mcp_tick();
             app.mcp_question()
         });
@@ -62,6 +65,14 @@ fn start(port: u16, queue: Queue, sessions: Sessions) -> Result<Server, Error> {
 }
 
 impl App {
+    pub(super) fn mcp_shutdown(&mut self) {
+        if let Some(timer) = self.mcp.timer.take() {
+            timer.stop();
+        }
+        self.mcp.server = None;
+        self.mcp.parked.clear();
+    }
+
     /// Make the server match the settings: on or off, on the chosen port.
     pub(crate) fn mcp_sync(&mut self) {
         let s = &self.ws.settings;

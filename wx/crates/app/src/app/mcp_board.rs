@@ -42,7 +42,7 @@ impl App {
         match shown.kind {
             TabKind::Whiteboard => (self.wb.shown == Some(tab) && self.wbv.is_ready()).then(|| self.wbv.clone()),
             TabKind::Image => (self.img.shown == Some(tab) && self.imgv.is_ready()).then(|| self.imgv.clone()),
-            TabKind::Text => None,
+            TabKind::Text | TabKind::Library => None,
         }
     }
 

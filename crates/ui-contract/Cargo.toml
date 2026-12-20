@@ -1,0 +1,8 @@
+[package]
+name = "notepp-ui-contract"
+version.workspace = true
+edition = "2024"
+description = "Framework-independent presentation contracts for Note++."
+
+[lints]
+workspace = true

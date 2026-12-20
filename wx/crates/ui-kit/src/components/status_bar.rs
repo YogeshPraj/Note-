@@ -11,6 +11,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::theme::WxFonts;
 use wxdragon::dc::{AutoBufferedPaintDC, DeviceContext};
 use wxdragon::prelude::*;
 
@@ -32,27 +33,7 @@ pub fn height() -> i32 {
     crate::theme::current().px(HEIGHT)
 }
 
-/// One right-aligned piece of text; clickable when it has an id.
-#[derive(Clone, Default, Debug)]
-pub struct Segment {
-    pub text: String,
-    pub id: Option<isize>,
-}
-
-impl Segment {
-    pub fn text(text: impl Into<String>) -> Segment {
-        Segment { text: text.into(), id: None }
-    }
-    pub fn button(text: impl Into<String>, id: isize) -> Segment {
-        Segment { text: text.into(), id: Some(id) }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatusEvent {
-    /// Segment `id` was clicked; (x, y) is its top-left corner in the bar.
-    Clicked(isize, i32, i32),
-}
+pub use notepp_ui_contract::chrome::{Segment, StatusEvent};
 
 /// Segment rectangles, the first segment rightmost, each `SEGMENT_PAD` wider than its text.
 pub fn layout_right(text_widths: &[i32], bar_w: i32, height: i32) -> Vec<Rect> {

@@ -932,6 +932,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "notepp-ui-contract"
+version = "2.4.5"
+
+[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"

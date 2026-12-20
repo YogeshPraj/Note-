@@ -11,6 +11,11 @@
 #include <wx/cursor.h>   // For wxCursor
 #include <wx/textctrl.h> // For wxTextCtrl scrolling
 #include <wx/menu.h>     // For wxCommandEvent wxEVT_MENU
+#include <wx/toplevel.h>
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#include <atk/atk.h>
+#endif
 
 // Conditional includes for optional features
 #if wxdUSE_RICHTEXT && wxUSE_RICHTEXT
@@ -24,6 +29,36 @@
 extern "C" {
 
 // --- General Window Functions ---
+
+WXD_EXPORTED void
+wxd_Window_ShowWithoutActivating(wxd_Window_t* raw)
+{
+    auto* window = wxDynamicCast(reinterpret_cast<wxWindow*>(raw), wxTopLevelWindow);
+    if (window)
+        window->ShowWithoutActivating();
+}
+
+#ifndef __WXOSX__
+WXD_EXPORTED void
+wxd_Window_AnnounceAlert(wxd_Window_t* raw, const char* text)
+{
+#ifdef __WXGTK__
+    auto* window = reinterpret_cast<wxWindow*>(raw);
+    if (!window || !text)
+        return;
+    auto* widget = reinterpret_cast<GtkWidget*>(window->GetHandle());
+    AtkObject* accessible = widget ? gtk_widget_get_accessible(widget) : nullptr;
+    if (accessible) {
+        atk_object_set_role(accessible, ATK_ROLE_ALERT);
+        atk_object_set_name(accessible, text);
+        atk_object_notify_state_change(accessible, ATK_STATE_SHOWING, TRUE);
+    }
+#else
+    (void)raw;
+    (void)text;
+#endif
+}
+#endif
 
 // Implementation for wxd_Window_SetSizer
 WXD_EXPORTED void

@@ -280,6 +280,10 @@ pub fn can_encode(text: &str, enc: Enc) -> bool {
     }
 }
 
+pub fn unmappable_warning(enc: Enc) -> String {
+    format!("Some characters cannot be represented in {} and would be saved as ?.\n\nContinue anyway?", enc.label())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

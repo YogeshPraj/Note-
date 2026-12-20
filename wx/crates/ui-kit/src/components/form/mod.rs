@@ -22,39 +22,7 @@ use values::collect;
 
 use crate::controls::{Button, CheckBox, Dialog, Label, ListView, RadioButton, TextBox};
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind {
-    Label,
-    Edit,
-    Password,
-    /// `true` makes it read-only.
-    MultiEdit(bool),
-    Check,
-    /// `true` starts a new group of radio buttons.
-    Radio(bool),
-    Group,
-    Button,
-    /// A push button that Enter presses.
-    DefButton,
-    /// A small box showing the "#RRGGBB" typed in the edit box whose id is the control text.
-    Swatch,
-    /// A report-style list (fill it with `Form::list_fill`).
-    List,
-    /// Like List, but several rows can be selected.
-    MultiList,
-}
-
-#[derive(Debug)]
-pub struct Ctl {
-    pub id: usize,
-    pub kind: Kind,
-    pub text: String,
-    pub rect: (i32, i32, i32, i32),
-}
-
-pub fn ctl(id: usize, kind: Kind, text: &str, x: i32, y: i32, w: i32, h: i32) -> Ctl {
-    Ctl { id, kind, text: text.into(), rect: (x, y, w, h) }
-}
+pub use notepp_ui_contract::form::{ButtonPositions, Ctl, Kind, ctl};
 
 #[derive(Clone)]
 enum W {
@@ -260,30 +228,10 @@ pub fn on_edit(hook: EditHook) {
     EDIT_HOOK.with(|h| h.set(Some(hook)));
 }
 
-impl std::fmt::Debug for Spec<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Spec").finish_non_exhaustive()
-    }
-}
-
-/// Positions of the OK and Cancel buttons.
-pub type ButtonPositions = ((i32, i32), (i32, i32));
-
 /// Called when OK is pressed with the entered values; returning true keeps the form open.
 pub type ApplyHook = Rc<dyn Fn(&Values, &Form) -> bool>;
 
-pub struct Spec<'a> {
-    pub title: &'a str,
-    pub size: (i32, i32),
-    pub ctls: Vec<Ctl>,
-    pub ok: &'a str,
-    /// Positions of the OK and Cancel buttons; by default they sit at the bottom right.
-    pub buttons: Option<ButtonPositions>,
-    /// Called after a button, check box or radio button is clicked; gets the control's id.
-    pub on_change: Option<fn(&Form, usize)>,
-    /// Called when OK is pressed; returning true keeps the form open.
-    pub on_apply: Option<ApplyHook>,
-}
+pub type Spec<'a> = notepp_ui_contract::form::Spec<'a, fn(&Form, usize), ApplyHook>;
 
 const BTN_W: i32 = 80;
 const BTN_H: i32 = 26;

@@ -7,10 +7,13 @@ use super::*;
 pub(crate) fn refocus_editor(app: &Shared) {
     let Ok(a) = app.try_borrow() else { return };
     let (frame, stc, bars) = (a.frame, a.stc(), [a.chrome.menu, a.chrome.tools, a.chrome.tabs, a.chrome.status]);
-    let page = a.ws.is_page().then(|| a.current_page());
+    let library = a.ws.is_library().then_some(a.library.controls.query);
+    let page = (a.ws.is_page() && library.is_none()).then(|| a.current_page());
     let took = a.menu_took_focus.replace(false);
     crate::widgets::defer::later(&frame, move || {
-        if let (true, Some(page)) = (took, &page) {
+        if let (true, Some(query)) = (took || frame.has_focus() || bars.iter().any(WxWidget::has_focus), library) {
+            query.set_focus();
+        } else if let (true, Some(page)) = (took, &page) {
             page.set_focus();
         } else if took || frame.has_focus() || bars.iter().any(WxWidget::has_focus) {
             stc.set_focus();
@@ -19,10 +22,10 @@ pub(crate) fn refocus_editor(app: &Shared) {
 }
 
 /// A page in a web view (the whiteboard, the preview) keeps the keyboard while a menu is open, and its keys never reach
-/// the menu (Esc, arrows). So the window takes the focus for as long as the menu shows; `refocus_editor` gives it back.
+/// the menu (Esc, arrows). Markdown toolbar buttons also return focus to the editor after their menu closes.
 pub(crate) fn take_focus_for_menu(app: &Shared) {
     let Ok(a) = app.try_borrow() else { return };
-    if a.ws.is_page() || a.preview.split {
+    if a.ws.is_page() || a.preview.split || a.ws.is_markdown() {
         a.menu_took_focus.set(true);
         crate::widgets::native::current().focus_window(a.frame.get_handle() as isize);
     }
@@ -79,12 +82,16 @@ pub(super) fn wire_menu_keys(app: &Shared, frame: Frame) {
 /// One entry for menu items and toolbar buttons. Modeless windows need the shared handle, so they
 /// are opened here, with nothing borrowed.
 pub(crate) fn run_command(a: &Shared, id: usize) {
+    if a.try_borrow().is_ok_and(|app| app.lifecycle.closing) {
+        return;
+    }
     trace(id, "event");
     // The enabled rule first: some commands below open their window directly instead of going through `execute`.
     if a.try_borrow().is_ok_and(|app| !notepp_core::registry::is_enabled(id, notepp_core::registry::CommandState::of(&app.ws))) {
         return;
     }
     match id {
+        id if crate::library::run_command(a, id) => return,
         notepp_core::commands::ID_FLOAT_TAB => return float_pane::undock(a),
         id if (notepp_core::commands::ID_DOCK_BASE..notepp_core::commands::ID_DOCK_BASE + notepp_core::session::DockSide::ALL.len()).contains(&id) => {
             return dock_board::dock(a, notepp_core::session::DockSide::ALL[id - notepp_core::commands::ID_DOCK_BASE]);
@@ -210,7 +217,6 @@ pub(super) fn wire_events(app: &Shared, frame: Frame, stc: &StyledTextCtrl, view
         crate::widgets::defer::later(&frame, move || {
             if let Ok(mut app) = a.try_borrow_mut() {
                 app.view.mark_ready();
-                crate::preview_export::configure(&app.view);
                 app.preview_update(true);
             }
         });
@@ -221,14 +227,6 @@ pub(super) fn wire_events(app: &Shared, frame: Frame, stc: &StyledTextCtrl, view
     view.on_script_message_received(move |e| {
         let msg = notepp_core::jsonpath::page_text(&e.get_string().unwrap_or_default());
         match msg.as_str() {
-            m if m.starts_with("preview-command:") => {
-                if let Ok(id) = m[16..].parse::<usize>()
-                    && crate::preview_export::owns(id)
-                {
-                    let a = a.clone();
-                    crate::widgets::defer::later(&frame, move || run_command(&a, id));
-                }
-            }
             m if m.starts_with("preview-export:") => {
                 let a = a.clone();
                 let payload = m[15..].to_string();

@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use crate::widgets::theme::WxFonts;
 use notepp_core::commands::{ID_CLOSE, ID_SAVE};
 use notepp_core::commands::{
     ID_COPY, ID_CUT, ID_ENC_TOGGLE, ID_FIND, ID_LOG_FOLLOW, ID_NEW, ID_NEW_WB, ID_OPEN, ID_PASTE, ID_PREVIEW, ID_PRINT, ID_PW_TOOLBAR, ID_REDO, ID_REPLACE,

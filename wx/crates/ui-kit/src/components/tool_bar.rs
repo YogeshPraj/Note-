@@ -15,13 +15,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::theme::WxFonts;
 use wxdragon::dc::{AutoBufferedPaintDC, DeviceContext};
 use wxdragon::prelude::*;
 
 use super::a11y;
 use super::keynav::{self, KeyNav};
 use crate::geom::Rect;
-use crate::paint::{Look, Rgb, fill, mix, outline, pos, text_at, text_w, wash};
+use crate::paint::{Look, fill, mix, outline, pos, text_at, text_w, wash};
 use crate::pointer::Pointer;
 
 /// Sizes before scaling (see [`crate::theme::Theme::px`]).
@@ -45,31 +46,8 @@ pub fn icon_size() -> i32 {
     crate::theme::current().px(ICON)
 }
 
-/// What goes in the row.
-#[derive(Debug)]
-pub enum Item {
-    Separator,
-    /// aded is the icon shown while the command is not available (when absent the normal icon is used).
-    Button {
-        cmd: usize,
-        tip: String,
-        icon: Option<Bitmap>,
-        faded: Option<Bitmap>,
-    },
-}
-
-/// A coloured notice at the right edge that acts like a button.
-#[derive(Clone, Debug)]
-pub struct Pill {
-    pub text: String,
-    pub colour: Rgb,
-    pub cmd: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToolEvent {
-    Command(usize),
-}
+pub type Item = notepp_ui_contract::chrome::ToolItem<Bitmap>;
+pub use notepp_ui_contract::chrome::{Pill, ToolEvent};
 
 /// Where each item goes: a button is `BTN` wide with a 1px gap, a separator `SEP_W` wide. `is_button` says which.
 pub fn layout(is_button: &[bool]) -> Vec<Rect> {
@@ -174,9 +152,13 @@ impl ToolBar {
         let bar = ToolBar { panel, st, keys: KeyNav::new(panel, reader) };
         bar.wire();
         let (p, st) = (bar.panel, bar.st.clone());
-        crate::theme::subscribe(move |t| {
+        crate::theme::subscribe_while(move |t| {
+            if !p.is_valid() {
+                return false;
+            }
             st.borrow_mut().look = t.look();
             p.refresh(false, None);
+            true
         });
         bar
     }

@@ -131,7 +131,7 @@ impl<S: Send> Workspace<S> {
     fn agent_save(&mut self, args: Args<'_>) -> Result<Value, Error> {
         let named = self.agent_tab(args)?;
         // A page's content is its latest state by now: the page has just handed it over.
-        let page = self.tabs[named].kind != TabKind::Text && !self.tabs[named].encrypted;
+        let page = matches!(self.tabs[named].kind, TabKind::Whiteboard | TabKind::Image) && !self.tabs[named].encrypted;
         let i = if page { named } else { self.agent_text_tab(args)? };
         let target = self.agent_save_target(i, args)?;
         let (id, keep) = (self.tabs[i].id, self.tabs[self.active].id);

@@ -75,13 +75,6 @@ pub(crate) fn owns(id: usize) -> bool {
     Action::of(id).is_some()
 }
 
-pub(crate) fn configure(view: &crate::widgets::web_pane::WebPane) {
-    let ids = [c::ID_PREVIEW_PDF, c::ID_PREVIEW_DOCX, c::ID_PREVIEW_PNG, c::ID_PREVIEW_COPY, c::ID_PREVIEW_COPY_IMAGE];
-    let specs: Vec<_> =
-        ids.iter().filter_map(|&id| registry::spec(id).map(|spec| serde_json::json!({ "id": id, "label": spec.menu, "tooltip": spec.tooltip() }))).collect();
-    view.eval(&format!("window.noteppExport.configure({})", serde_json::json!(specs)));
-}
-
 pub(crate) fn start(shared: &Shared, id: usize) {
     start_at(shared, id, None);
 }

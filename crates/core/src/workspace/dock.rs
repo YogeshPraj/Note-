@@ -72,7 +72,7 @@ impl<S: Send> Workspace<S> {
     pub fn can_dock(&self, i: usize) -> bool {
         let text = |t: &Tab| t.kind == TabKind::Text;
         let strip = &self.tabs[..self.main_count()];
-        self.second.is_some() && i < strip.len() && strip.iter().enumerate().any(|(j, t)| j != i && text(t))
+        self.second.is_some() && i < strip.len() && strip[i].kind != TabKind::Library && strip.iter().enumerate().any(|(j, t)| j != i && text(t))
     }
 
     /// Is the docked tab a whiteboard or a picture?

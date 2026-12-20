@@ -2,6 +2,7 @@
 //! one rightmost. Enter presses the default button, Esc the cancelling one. It follows light and dark themes, which
 //! the system message box does not. Reached through [`crate::ask`].
 
+use crate::theme::WxFonts;
 use wxdragon::dc::{AutoBufferedPaintDC, DeviceContext};
 use wxdragon::prelude::*;
 

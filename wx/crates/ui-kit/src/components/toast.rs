@@ -8,8 +8,10 @@
 //! ```
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
+use crate::theme::WxFonts;
 use wxdragon::dc::{AutoBufferedPaintDC, ClientDC, DeviceContext};
 use wxdragon::prelude::*;
 
@@ -17,12 +19,7 @@ use crate::geom::{Rect, Rgb, mix};
 use crate::paint::{fill, outline, text_w};
 use crate::theme::{self, Theme};
 
-/// What a toast is about, which picks its accent colour and how long it stays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    Info,
-    Error,
-}
+pub use notepp_ui_contract::chrome::Tone;
 
 /// Sizes before scaling: the toast's width, inner padding, the accent bar, the gap between toasts and to the window edge.
 const WIDTH: i32 = 360;
@@ -38,8 +35,12 @@ const ERROR_MS: i32 = 10_000;
 
 struct Shown {
     frame: Frame,
-    height: i32,
-    _timer: Timer<Frame>,
+    panel: Panel,
+    text: String,
+    lines: Rc<RefCell<Vec<Line>>>,
+    scale: Cell<f64>,
+    height: Cell<i32>,
+    timer: Timer<Frame>,
 }
 
 /// The toasts of one window. Cheap to clone; clones share the toasts.
@@ -48,6 +49,8 @@ pub struct Toaster {
     owner: Frame,
     bottom: Rc<Cell<i32>>,
     shown: Rc<RefCell<Vec<Shown>>>,
+    visible: Rc<Cell<bool>>,
+    history: Rc<RefCell<VecDeque<String>>>,
 }
 
 impl std::fmt::Debug for Toaster {
@@ -58,26 +61,60 @@ impl std::fmt::Debug for Toaster {
 
 impl Toaster {
     pub fn new(owner: &Frame) -> Toaster {
-        Toaster { owner: *owner, bottom: Rc::new(Cell::new(0)), shown: Rc::default() }
+        let me = Toaster { owner: *owner, bottom: Rc::new(Cell::new(0)), shown: Rc::default(), visible: Rc::new(Cell::new(true)), history: Rc::default() };
+        let moving = me.clone();
+        owner.on_move_event(move |e| {
+            moving.sync_owner();
+            e.skip(true);
+        });
+        let sizing = me.clone();
+        owner.on_size(move |e| {
+            sizing.sync_owner();
+            e.skip(true);
+        });
+        let visibility = me.clone();
+        owner.on_idle(move |e| {
+            let visible = visibility.owner.is_shown() && !visibility.owner.is_iconized();
+            if visible != visibility.visible.get() {
+                visibility.sync_owner();
+            }
+            e.skip(true);
+        });
+        let closing = me.clone();
+        owner.on_destroy(move |e| {
+            if let WindowEventData::General(ev) = &e
+                && ev.get_event_object().is_some_and(|window| window.get_handle() == closing.owner.get_handle())
+            {
+                closing.clear();
+            }
+            e.skip(true);
+        });
+        me
     }
 
     /// Keep toasts clear of the bottom `px` pixels of the window's client area (a status bar).
     pub fn set_bottom_inset(&self, px: i32) {
-        self.bottom.set(px);
+        if self.bottom.replace(px) != px {
+            self.sync_owner();
+        }
     }
 
     /// Show `text`; its first paragraph is the headline. Paragraphs are separated by a blank line.
     pub fn show(&self, text: &str, tone: Tone) {
-        let t = theme::current();
+        self.remember(text);
+        let t = theme::for_window(&self.owner);
         let frame = Frame::builder().with_parent(&self.owner).with_title(text).with_style(FrameStyle::FloatOnParent | FrameStyle::NoTaskbar).build();
         let panel = Panel::builder(&frame).build();
         panel.set_background_style(BackgroundStyle::Paint);
         panel.set_can_focus(false);
+        panel.set_accessibility_label(text);
         let lines = wrap(panel, text, t.px(WIDTH) - 2 * t.px(PAD) - t.px(BAR) - t.px(CLOSE_W));
         let height = 2 * t.px(PAD) + lines.iter().map(|l| l.height).sum::<i32>();
         frame.set_client_size(Size::new(t.px(WIDTH), height));
         panel.set_size(Size::new(t.px(WIDTH), height));
-        panel.on_paint(move |_| paint(panel, &lines, tone));
+        let lines = Rc::new(RefCell::new(lines));
+        let painting = lines.clone();
+        panel.on_paint(move |_| paint(panel, &painting.borrow(), tone));
         let me = self.clone();
         panel.on_mouse_left_down(move |_| me.dismiss_later(frame));
         let timer = Timer::new(&frame);
@@ -86,21 +123,37 @@ impl Toaster {
         timer.start(if tone == Tone::Error { ERROR_MS } else { INFO_MS }, true);
         let old = {
             let mut shown = self.shown.borrow_mut();
-            shown.push(Shown { frame, height, _timer: timer });
+            shown.push(Shown { frame, panel, text: text.into(), lines, scale: Cell::new(t.scale), height: Cell::new(height), timer });
             if shown.len() > MAX_SHOWN { Some(shown.remove(0)) } else { None }
         };
         if let Some(old) = old {
+            old.timer.stop();
             old.frame.destroy();
         }
-        self.arrange();
-        if !crate::native::current().show_without_activating(frame.get_handle() as isize) {
-            frame.show(true);
+        self.sync_owner();
+        if self.visible.get() && tone == Tone::Error {
+            super::a11y::announce_alert(panel, text);
         }
+    }
+
+    /// Keep a bounded, keyboard-reachable history even after a notice has disappeared.
+    pub fn remember(&self, text: &str) {
+        let mut history = self.history.borrow_mut();
+        history.push_back(text.to_string());
+        if history.len() > 50 {
+            history.pop_front();
+        }
+    }
+
+    pub fn history(&self) -> String {
+        self.history.borrow().iter().cloned().collect::<Vec<_>>().join("\n\n")
     }
 
     /// Close every toast (the window is closing or the notices are stale).
     pub fn clear(&self) {
-        for s in self.shown.borrow_mut().drain(..) {
+        let shown = std::mem::take(&mut *self.shown.borrow_mut());
+        for s in shown {
+            s.timer.stop();
             s.frame.destroy();
         }
     }
@@ -114,6 +167,7 @@ impl Toaster {
                 shown.iter().position(|s| s.frame.get_handle() == frame.get_handle()).map(|i| shown.remove(i))
             };
             if let Some(s) = gone {
+                s.timer.stop();
                 s.frame.destroy();
                 me.arrange();
             }
@@ -122,14 +176,49 @@ impl Toaster {
 
     /// Stack the toasts up from the window's bottom-right corner, newest lowest.
     fn arrange(&self) {
-        let t = theme::current();
+        let t = theme::for_window(&self.owner);
         let area = self.owner.get_client_size();
         let corner = self.owner.client_to_screen(Point::new(area.width - t.px(MARGIN), area.height - self.bottom.get() - t.px(MARGIN)));
         let mut y = corner.y;
         for s in self.shown.borrow().iter().rev() {
-            y -= s.height;
+            y -= s.height.get();
             s.frame.move_window(corner.x - t.px(WIDTH), y);
             y -= t.px(GAP);
+        }
+    }
+
+    fn sync_owner(&self) {
+        let visible = self.owner.is_shown() && !self.owner.is_iconized();
+        self.visible.set(visible);
+        if visible {
+            self.arrange();
+            self.reflow();
+            self.arrange();
+        }
+        for s in self.shown.borrow().iter() {
+            if visible {
+                crate::native::show_without_activating(&s.frame);
+            } else {
+                crate::native::current().hide_window(s.frame.get_handle() as isize);
+                s.frame.show(false);
+            }
+        }
+    }
+
+    fn reflow(&self) {
+        let theme = theme::for_window(&self.owner);
+        for shown in self.shown.borrow().iter() {
+            if (shown.scale.replace(theme.scale) - theme.scale).abs() < f64::EPSILON {
+                continue;
+            }
+            let width = theme.px(WIDTH);
+            let lines = wrap(shown.panel, &shown.text, width - 2 * theme.px(PAD) - theme.px(BAR) - theme.px(CLOSE_W));
+            let height = 2 * theme.px(PAD) + lines.iter().map(|line| line.height).sum::<i32>();
+            *shown.lines.borrow_mut() = lines;
+            shown.height.set(height);
+            shown.frame.set_client_size(Size::new(width, height));
+            shown.panel.set_size(Size::new(width, height));
+            shown.panel.refresh(false, None);
         }
     }
 }
@@ -144,7 +233,7 @@ struct Line {
 /// Break `text` into lines no wider than `width`: paragraphs on blank lines, words where they fit, and long words
 /// (paths) by characters.
 fn wrap(panel: Panel, text: &str, width: i32) -> Vec<Line> {
-    let t = theme::current();
+    let t = theme::for_window(&panel);
     let dc = ClientDC::new(&panel);
     let mut lines = Vec::new();
     for (i, para) in text.split("\n\n").enumerate() {
@@ -190,7 +279,7 @@ fn fit(raw: &str, width: i32, w: &dyn Fn(&str) -> i32) -> Vec<String> {
 }
 
 fn paint(panel: Panel, lines: &[Line], tone: Tone) {
-    let t = theme::current();
+    let t = theme::for_window(&panel);
     let dc = AutoBufferedPaintDC::new(&panel);
     let size = panel.get_client_size();
     let all = Rect::new(0, 0, size.width, size.height);

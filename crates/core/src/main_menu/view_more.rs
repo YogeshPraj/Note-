@@ -15,6 +15,7 @@ pub(super) fn menu_view_basic() -> M {
     B::cmd(view, ID_THEME);
     B::cmd(view, ID_PREVIEW);
     B::cmd(view, ID_MD_TOOLBAR);
+    B::cmd(view, crate::commands::ID_LIBRARY);
     B::sep(view);
     view
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::geom::Rgb;
 use std::cell::Cell;
 
 fn dark() -> Theme {

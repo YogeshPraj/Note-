@@ -163,7 +163,6 @@ impl App {
         let Some(kind) = self.ws.preview_kind() else {
             return preview::render(&view, "message", "Preview is available for Markdown, HTML, Mermaid and JSON files, and for a JWT.");
         };
-        self.view.eval(&format!("window.noteppExport.setEnabled({})", kind == pcore::Kind::Markdown));
         let text = sci::get_text(&self.ws.sci);
         match kind {
             pcore::Kind::Markdown if pcore::is_bare_mermaid(&text) => preview::render(&view, "mermaid", &text),

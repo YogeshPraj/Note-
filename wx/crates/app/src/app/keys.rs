@@ -37,6 +37,14 @@ pub(super) fn on_key(a: &Shared, e: &wxdragon::event::WindowEventData, place: Pl
         return;
     };
     let (press, code) = press_of(k);
+    if a.try_borrow().is_ok_and(|app| app.ws.is_library() && app.library.controls.editing())
+        && press.ctrl
+        && !press.alt
+        && matches!(press.key, Key::Char('A' | 'C' | 'V' | 'X' | 'Z' | 'Y'))
+    {
+        e.skip(true);
+        return;
+    }
     let used = match route_for(a, &press, place) {
         Route::MenuLetter(c) => {
             open_menu_for_key(a, &c.to_string());

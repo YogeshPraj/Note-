@@ -42,6 +42,21 @@ impl std::fmt::Debug for FloatWindow {
     }
 }
 
+impl FloatWindow {
+    pub(super) fn set_enabled(&self, enabled: bool) {
+        self.frame.enable(enabled);
+    }
+
+    pub(super) fn shutdown(self) {
+        match &self.body {
+            Body::Board(page) | Body::Picture(page) => page.shutdown(),
+            Body::Editor(_) => {}
+        }
+        crate::widgets::native::quiesce(&self.frame);
+        self.frame.destroy();
+    }
+}
+
 /// Size of a new window before scaling.
 const WIDTH: i32 = 900;
 const HEIGHT: i32 = 650;
@@ -131,18 +146,23 @@ fn open(a: &Shared, i: usize, rect: Option<FloatRect>) {
     }
     let (tab, title) = (app.ws.tabs[i].id, app.ws.title_of(i));
     let frame = frame_for(&title, rect);
-    let panel = Panel::builder(&frame).build();
-    let head = PaneHeader::with_action(&panel, Some("float"), "Dock Back");
-    let column = BoxSizer::builder(Orientation::Vertical).build();
-    column.add(&head.panel(), 0, SizerFlag::Expand, 0);
-    let Some(body) = fill(&mut app, &panel, i, &column) else {
+    let content = crate::widgets::theme::in_window(&frame, || {
+        let panel = Panel::builder(&frame).build();
+        let head = PaneHeader::with_action(&panel, Some("float"), "Dock Back");
+        let column = BoxSizer::builder(Orientation::Vertical).build();
+        column.add(&head.panel(), 0, SizerFlag::Expand, 0);
+        let body = fill(&mut app, &panel, i, &column)?;
+        panel.set_sizer(column, true);
+        Some((head, body))
+    });
+    let Some((head, body)) = content else {
         frame.destroy();
         return;
     };
-    panel.set_sizer(column, true);
     app.float_windows.push(FloatWindow { tab, frame, head: head.clone(), body: body.clone(), title, after: None });
     let main = app.frame;
     drop(app);
+    super::dpi::wire(a, frame);
     wire_window(a, main, frame, tab, &head);
     match &body {
         Body::Editor(stc) => wire_editor(a, main, frame, tab, *stc),

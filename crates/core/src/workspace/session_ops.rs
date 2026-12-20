@@ -3,83 +3,83 @@
 use super::*;
 
 impl<S: Send> Workspace<S> {
-    pub fn snapshot(&mut self) -> Session {
-        self.remember_view();
-        self.with_docked(Self::remember_view);
-        self.remember_floats();
-        let cur = self.main_index();
-        let docked = self.docked_index();
-        let mut tabs = Vec::new();
-        let mut active = 0;
-        let mut dock = None;
-        let mut floats = Vec::new();
-        for i in 0..self.tabs.len() {
-            let Some(tab) = self.snapshot_tab(i) else { continue };
-            if i == cur {
-                active = tabs.len();
+    /// Capture and encrypt the session synchronously. Hosts should finish `capture_session` on a worker.
+    ///
+    /// # Errors
+    /// A recovery budget, locked-key or encryption failure; no partial replacement is returned.
+    pub fn snapshot(&mut self) -> crate::error::Result<Session> {
+        self.capture_session()?.finish()
+    }
+
+    /// Capture editor-owned text within the recovery byte budget, deferring encryption to a worker.
+    ///
+    /// # Errors
+    /// A buffer cannot be preserved in full. The caller must retain the previous recovery generation.
+    pub fn capture_session(&mut self) -> crate::error::Result<crate::session::capture::Snapshot> {
+        let mut capture = self.begin_session_capture();
+        loop {
+            match self.capture_session_step(&mut capture)? {
+                CaptureStatus::Pending => {}
+                CaptureStatus::Ready => return capture.finish(),
+                CaptureStatus::Stale => {
+                    return Err(crate::error::Error::Recovery {
+                        tab: "session".into(),
+                        reason: "Tabs changed while capturing recovery; retry the save".into(),
+                    });
+                }
             }
-            if Some(i) == docked {
-                dock = self.dock_side().map(|side| SessionDock { tab: tabs.len(), side, share: self.dock_share });
-            }
-            if self.is_floating(i)
-                && let Some(rect) = self.float_rect(self.tabs[i].id)
-            {
-                floats.push(SessionFloat { tab: tabs.len(), rect });
-            }
-            tabs.push(tab);
-        }
-        // Tabs left closed this time go back as they were, unless their file has been opened since.
-        let open = |p: &str| self.tabs.iter().any(|t| t.path.as_deref().is_some_and(|q| same_path(q, Path::new(p))));
-        tabs.extend(self.parked.iter().filter(|st| !st.path.as_deref().is_some_and(open)).cloned());
-        Session {
-            tabs,
-            active,
-            wrap: self.wrap,
-            dark: self.theme.dark,
-            minimap: self.minimap,
-            recent: self.recent.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
-            favourites: self.favourites.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
-            workspace: self.workspace.as_ref().map(|p| p.to_string_lossy().into_owned()),
-            tree_hidden: self.tree_hidden,
-            search_engine: self.search_engine,
-            symbols: self.symbols,
-            date_format: self.date_format.clone(),
-            kept: self.kept.clone(),
-            dock,
-            floats,
-            window: self.main_window,
         }
     }
 
     /// One tab as saved in the session; `None` for an untitled tab with nothing in it (unless it is the only one).
-    fn snapshot_tab(&self, i: usize) -> Option<SessionTab> {
+    pub(super) fn snapshot_tab(
+        &self,
+        i: usize,
+        index: usize,
+        protected: &mut Vec<crate::session::capture::Protected>,
+        total: &mut usize,
+    ) -> crate::error::Result<Option<SessionTab>> {
         let t = &self.tabs[i];
+        if t.kind == TabKind::Library {
+            return Ok(None);
+        }
         let untitled = t.path.is_none();
         let mut text = None;
         if t.kind == TabKind::Image {
             // A picture is kept in the session until it is saved to a file of its own.
             if t.dirty || untitled {
+                crate::session::capture::reserve(total, t.content.len(), &t.title)?;
                 text = Some(t.content.clone());
             }
         } else if t.kind == TabKind::Whiteboard {
             if t.dirty || untitled {
+                crate::session::capture::reserve(total, t.content.len(), &t.title)?;
                 text = Some(t.content.clone());
             }
             if untitled && crate::whiteboard::is_empty_scene(&t.content) && self.tabs.len() > 1 {
-                return None;
+                return Ok(None);
             }
         } else {
             if t.dirty || t.forced_dirty || untitled {
+                let len = if i == self.active { sci::length(&self.sci) } else { self.with_doc(t.doc, sci::length) };
+                crate::session::capture::reserve(total, crate::num::to_usize(len.max(0)), &t.title)?;
                 let plain = if i == self.active { sci::get_text(&self.sci) } else { self.with_doc(t.doc, |s| sci::get_text(s)) };
                 // Unsaved text of a protected file never reaches the session file as plain text.
-                text = if t.encrypted { self.vault.dek.as_ref().and_then(|d| crypto::encrypt_text(&plain, d, "").ok()) } else { Some(plain) };
+                if t.encrypted {
+                    let plain = zeroize::Zeroizing::new(plain);
+                    let key =
+                        self.vault.dek.clone().ok_or_else(|| crate::error::Error::Recovery { tab: t.title.clone(), reason: "Encryption is locked".into() })?;
+                    protected.push(crate::session::capture::Protected { index, plain, key });
+                } else {
+                    text = Some(plain);
+                }
             }
             if untitled && text.as_deref() == Some("") && self.tabs.len() > 1 {
-                return None;
+                return Ok(None);
             }
         }
-        let has_text = text.is_some();
-        Some(SessionTab {
+        let has_text = text.is_some() || protected.last().is_some_and(|p| p.index == index);
+        Ok(Some(SessionTab {
             title: t.title.clone(),
             path: t.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
             text,
@@ -95,10 +95,12 @@ impl<S: Send> Workspace<S> {
                 TabKind::Whiteboard => "whiteboard".into(),
                 TabKind::Image => "image".into(),
                 TabKind::Text => "text".into(),
+                TabKind::Library => "library".into(),
             },
             lang: (t.path.is_none() && t.kind == TabKind::Text && t.lang != "null").then(|| t.lang_label.to_string()),
-        })
+        }))
     }
+
     /// Titles of the tabs whose unsaved text would be lost if the program ended now: all of them when the session file
     /// cannot be written (`session_kept` false), otherwise only protected tabs while encryption is locked (their text
     /// can only be kept encrypted, and the key is gone).
@@ -177,12 +179,16 @@ impl<S: Send> Workspace<S> {
                     } else {
                         doc::decode(&bytes)
                     };
-                    *encrypted = is_env;
+                    *encrypted |= is_env;
                     self.open_doc(file_title(path), Some(path.to_path_buf()), &text, enc, eol, lang_for(path))
                 }
-                // File vanished: keep the unsaved text if we have it, otherwise skip.
                 Err(_) if has_saved_text => self.open_doc(file_title(path), Some(path.to_path_buf()), "", enc, eol, lang_for(path)),
-                Err(_) => return None,
+                Err(e) => {
+                    if e.kind() != std::io::ErrorKind::Interrupted {
+                        ui.error(&format!("Cannot restore \"{}\": {e}. Its recovery entry has been retained.", st.title));
+                    }
+                    return None;
+                }
             }
         } else {
             let entry = st.lang.as_deref().and_then(|l| lang::LANGUAGES.iter().find(|(n, _)| *n == l));
@@ -195,31 +201,52 @@ impl<S: Send> Workspace<S> {
         Some(idx)
     }
 
-    /// One saved whiteboard tab: its unsaved scene if it has one, else the file on disk.
-    pub(super) fn restore_whiteboard(&mut self, st: &crate::session::SessionTab, path: Option<PathBuf>) {
-        let disk = path.as_ref().and_then(|p| std::fs::read(p).ok()).map(|b| doc::decode(&b).0);
-        let (content, dirty) = match (&st.text, disk) {
-            (Some(t), Some(d)) => (t.clone(), *t != d),
-            (Some(t), None) => (t.clone(), true),
-            (None, Some(d)) => (d, false),
-            (None, None) => return,
+    /// Restore a page from its complete saved content, or report and retain an unreadable disk-only entry.
+    fn restore_page(&mut self, ui: &dyn Ui, st: &SessionTab, path: Option<PathBuf>) {
+        let disk = path.as_ref().map(|p| {
+            let bytes = ui.read_file(p)?;
+            if st.kind == "image" {
+                crate::image::for_page(&bytes)
+                    .map(|b| crate::image::to_content(&b))
+                    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "The image could not be decoded"))
+            } else {
+                Ok(doc::decode(&bytes).0)
+            }
+        });
+        let disk = match disk.transpose() {
+            Ok(content) => content,
+            Err(e) => {
+                if st.text.is_none() {
+                    if e.kind() != std::io::ErrorKind::Interrupted {
+                        ui.error(&format!("Cannot restore \"{}\": {e}. Its recovery entry has been retained.", st.title));
+                    }
+                    self.parked.push(st.clone());
+                    return;
+                }
+                None
+            }
         };
-        let i = self.open_whiteboard(st.title.clone(), path, content, dirty);
-        self.tabs[i].pinned = st.pinned;
-        self.tabs[i].favourite = st.favourite;
-        self.tabs[i].color = st.color;
-    }
-
-    /// One saved picture tab: its unsaved bytes if it has any, else the file on disk.
-    pub(super) fn restore_image(&mut self, st: &crate::session::SessionTab, path: Option<PathBuf>) {
-        let disk = path.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| crate::image::for_page(&b));
-        let (content, dirty, path) = match (&st.text, disk) {
-            (Some(t), Some(d)) => (t.clone(), *t != crate::image::to_content(&d), path),
-            (Some(t), None) => (t.clone(), true, path),
-            (None, Some(d)) => (crate::image::to_content(&d), false, path),
-            (None, None) => return,
+        let Some(content) = st.text.clone().or_else(|| disk.clone()) else {
+            ui.error(&format!("Cannot restore \"{}\": no recovery content or readable file. Its entry has been retained.", st.title));
+            self.parked.push(st.clone());
+            return;
         };
-        let i = self.open_image(st.title.clone(), path, content, dirty);
+        let valid = if st.kind == "image" {
+            crate::textools::base64_decode(&content).is_ok_and(|bytes| crate::image::sniff_mime(&bytes).is_some())
+        } else {
+            serde_json::from_str::<serde_json::Value>(&content).is_ok_and(|value| value.is_object())
+        };
+        if !valid {
+            ui.error(&format!("Cannot restore \"{}\": its page content is damaged. The original entry has been retained.", st.title));
+            self.parked.push(st.clone());
+            return;
+        }
+        let dirty = st.text.is_some() && disk.as_deref() != Some(&content);
+        let i = if st.kind == "image" {
+            self.open_image(st.title.clone(), path, content, dirty)
+        } else {
+            self.open_whiteboard(st.title.clone(), path, content, dirty)
+        };
         self.tabs[i].pinned = st.pinned;
         self.tabs[i].favourite = st.favourite;
         self.tabs[i].color = st.color;
@@ -234,50 +261,54 @@ impl<S: Send> Workspace<S> {
             if let Some(p) = &path
                 && self.tabs.iter().any(|t| t.path.as_deref().is_some_and(|q| same_path(q, p)))
             {
-                continue;
-            }
-            if st.kind == "image" {
-                self.restore_image(st, path);
-                continue;
-            }
-            if st.kind == "whiteboard" {
-                self.restore_whiteboard(st, path);
-                continue;
-            }
-            let (enc, eol) = (Enc::from_key(&st.enc), Eol::from_key(&st.eol));
-            // Unsaved text of a protected tab comes back from its encrypted copy.
-            let mut saved_text = st.text.clone();
-            let mut encrypted = st.encrypted;
-            if st.encrypted {
-                saved_text = None;
-                if let Some(env) = st.text.as_deref().and_then(|t| crypto::parse_envelope(t.as_bytes())) {
-                    // Not unlocked: the tab stays closed, and its saved entry (unsaved text and all) is kept.
-                    saved_text = (!declined).then(|| self.decrypt_for(ui, &env, &st.title)).flatten();
-                    if saved_text.is_none() {
-                        declined = true;
-                        self.parked.push(st.clone());
-                        continue;
-                    }
-                }
-            }
-            let Some(idx) = self.restore_doc(ui, st, path.as_deref(), saved_text.is_some(), enc, eol, &mut declined, &mut encrypted) else {
-                // An encrypted file that was not unlocked is kept for next time; a file that is gone is dropped.
-                if declined && path.as_deref().is_some_and(Path::exists) {
+                if st.text.is_some() {
                     self.parked.push(st.clone());
                 }
                 continue;
-            };
-            if let Some(text) = &saved_text {
-                // Replacing content after the save point leaves the tab dirty, as it was.
-                sci::set_text(&self.sci, text);
             }
-            let t = &mut self.tabs[idx];
-            t.encrypted = encrypted;
-            t.pinned = st.pinned;
-            t.favourite = st.favourite;
-            t.color = st.color;
-            t.caret = st.caret;
-            t.top = st.top;
+            if matches!(st.kind.as_str(), "image" | "whiteboard") {
+                self.restore_page(ui, st, path);
+                continue;
+            }
+            self.restore_text(ui, st, path.as_deref(), &mut declined);
         }
+    }
+
+    fn restore_text(&mut self, ui: &dyn Ui, st: &SessionTab, path: Option<&Path>, declined: &mut bool) {
+        let (enc, eol) = (Enc::from_key(&st.enc), Eol::from_key(&st.eol));
+        // Unsaved text of a protected tab comes back from its encrypted copy.
+        let mut saved_text = st.text.clone();
+        let mut encrypted = st.encrypted;
+        if st.encrypted {
+            saved_text = None;
+            if let Some(env) = st.text.as_deref().and_then(|t| crypto::parse_envelope(t.as_bytes())) {
+                // Not unlocked: the tab stays closed, and its saved entry (unsaved text and all) is kept.
+                saved_text = (!*declined).then(|| self.decrypt_for(ui, &env, &st.title)).flatten();
+                if saved_text.is_none() {
+                    *declined = true;
+                    self.parked.push(st.clone());
+                    return;
+                }
+            } else if st.text.is_some() {
+                ui.error(&format!("Cannot restore \"{}\": its encrypted recovery data is damaged. The entry has been retained unchanged.", st.title));
+                self.parked.push(st.clone());
+                return;
+            }
+        }
+        let Some(idx) = self.restore_doc(ui, st, path, saved_text.is_some(), enc, eol, declined, &mut encrypted) else {
+            self.parked.push(st.clone());
+            return;
+        };
+        if let Some(text) = &saved_text {
+            // Replacing content after the save point leaves the tab dirty, as it was.
+            sci::set_text(&self.sci, text);
+        }
+        let t = &mut self.tabs[idx];
+        t.encrypted = encrypted;
+        t.pinned = st.pinned;
+        t.favourite = st.favourite;
+        t.color = st.color;
+        t.caret = st.caret;
+        t.top = st.top;
     }
 }

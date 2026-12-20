@@ -27,6 +27,18 @@ pub trait Ui {
     /// First-time encryption setup: choose a password and show the recovery key. On success the
     /// profile exists, is saved, and is unlocked.
     fn setup_encryption(&self, vault: &mut crypto::Vault) -> bool;
+    /// Run an owned save operation. Native hosts provide a bounded worker and progress UI.
+    ///
+    /// # Errors
+    /// Conversion, encryption, I/O or cancellation before commit.
+    fn write_file(&self, job: crate::save_job::SaveJob) -> crate::error::Result<()> {
+        if let Some(warning) = job.encoding_warning()
+            && !self.ask_yes_no(&warning)
+        {
+            return Err(crate::error::Error::Cancelled);
+        }
+        job.run(&|| false)
+    }
     /// Read a file to open it. A shell may show progress (and offer Cancel, failing with `Interrupted`) for a large one.
     ///
     /// # Errors
@@ -110,6 +122,8 @@ pub fn push_recent(list: &mut Vec<PathBuf>, path: &Path, max: usize) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TabKind {
     Text,
+    /// Native, read-only library browser; no document or recovery payload.
+    Library,
     /// An Excalidraw board: no Scintilla document, `content` holds the scene JSON.
     Whiteboard,
     /// A picture: no Scintilla document, `content` holds the file's bytes as base64 (see `image`).
@@ -318,9 +332,7 @@ pub fn commafy(n: usize) -> String {
     out
 }
 
-pub(super) fn unmappable_warning(enc: Enc) -> String {
-    format!("Some characters cannot be represented in {} and would be saved as ?.\n\nContinue anyway?", enc.label())
-}
+pub(super) use crate::doc::unmappable_warning;
 
 pub(super) fn scene_element_count(content: &str) -> usize {
     serde_json::from_str::<serde_json::Value>(content)

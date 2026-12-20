@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["crates/core", "crates/ui-contract"]
 # The wxWidgets shell is a separate workspace: they need a different compiler (see wx/README.md).
-exclude = ["wx", "vendor"]
+exclude = ["wx", "ui-gpui", "vendor"]
 
 [workspace.package]
 version = "2.4.5"

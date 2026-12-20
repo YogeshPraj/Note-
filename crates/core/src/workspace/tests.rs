@@ -1,5 +1,5 @@
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 /// A stand-in for Scintilla that tracks which document the view shows.
 #[derive(Default)]
@@ -9,10 +9,14 @@ struct FakeSci {
     selected_zero: Cell<bool>,
     swaps: Cell<usize>,
     modified: Cell<bool>,
+    released: std::rc::Rc<RefCell<Vec<isize>>>,
+    scale: Cell<Option<isize>>,
+    margins: RefCell<[isize; 3]>,
+    readonly: RefCell<std::collections::BTreeMap<isize, bool>>,
 }
 
 impl sci::Send for FakeSci {
-    fn send(&self, msg: u32, _w: usize, l: isize) -> isize {
+    fn send(&self, msg: u32, w: usize, l: isize) -> isize {
         match msg {
             sci::SCI_CREATEDOCUMENT => {
                 self.next.set(self.next.get() + 1);
@@ -29,8 +33,25 @@ impl sci::Send for FakeSci {
             }
             sci::SCI_GETDOCPOINTER => self.shown.get(),
             sci::SCI_GETMODIFY => isize::from(self.modified.get()),
+            sci::SCI_GETREADONLY => isize::from(*self.readonly.borrow().get(&self.shown.get()).unwrap_or(&false)),
+            sci::SCI_SETREADONLY => {
+                self.readonly.borrow_mut().insert(self.shown.get(), w != 0);
+                0
+            }
+            sci::SCI_RELEASEDOCUMENT => {
+                self.released.borrow_mut().push(l);
+                0
+            }
+            sci::SCI_SETMARGINWIDTHN if w < 3 => {
+                self.margins.borrow_mut()[w] = l;
+                0
+            }
             _ => 0,
         }
+    }
+
+    fn ui_percent(&self) -> Option<isize> {
+        self.scale.get()
     }
 }
 
@@ -102,18 +123,103 @@ fn tabs_not_opened_this_time_stay_in_the_session() {
     let mut ws = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
     ws.restore(&NoUi, &s);
     assert_eq!(ws.tabs.len(), 1, "the locked tab is not opened");
-    let snap = ws.snapshot();
+    let snap = ws.snapshot().unwrap();
     assert!(snap.tabs.contains(&locked), "the locked tab's entry, encrypted text and all, is written back");
     assert_eq!(snap.kept, kept);
+}
+
+#[test]
+fn failed_restores_and_reopened_paths_do_not_discard_recovery_entries() {
+    let root = std::env::temp_dir().join(format!("notepp-retained-tabs-{}-{}", std::process::id(), crate::session::ticket()));
+    let path = root.join("missing");
+    let mut ws = Workspace::new(FakeSci::default());
+    ws.new_tab();
+    let template = ws.snapshot().unwrap().tabs.remove(0);
+    let tabs: Vec<_> = ["text", "whiteboard", "image"]
+        .into_iter()
+        .map(|kind| SessionTab {
+            title: kind.into(),
+            kind: kind.into(),
+            path: Some(path.with_extension(kind).to_string_lossy().into_owned()),
+            text: None,
+            ..template.clone()
+        })
+        .collect();
+    ws.restore(&NoUi, &Session { tabs: tabs.clone(), ..Session::default() });
+    for tab in &tabs {
+        assert!(ws.snapshot().unwrap().tabs.contains(tab));
+    }
+    ws.open_doc("reopened".into(), Some(path.with_extension("text")), "", Enc::Utf8, Eol::Lf, "null");
+    assert!(ws.snapshot().unwrap().tabs.contains(&tabs[0]), "opening a path cannot supersede its retained recovery entry");
+}
+
+#[test]
+fn failed_save_preserves_the_document_identity_and_dirty_state() {
+    let path = std::env::temp_dir().join(format!("notepp-save-adoption-{}-{}", std::process::id(), crate::session::ticket()));
+    std::fs::create_dir(&path).unwrap();
+    let mut ws = Workspace::new(FakeSci::default());
+    ws.new_whiteboard();
+    ws.tabs[ws.active].dirty = true;
+    let tab = &ws.tabs[ws.active];
+    let (id, title, content) = (tab.id, tab.title.clone(), tab.content.clone());
+    assert!(!ws.write_to(&NoUi, &path));
+    let tab = &ws.tabs[ws.active];
+    assert_eq!((tab.id, &tab.title, &tab.content), (id, &title, &content));
+    assert!(tab.path.is_none() && tab.dirty);
+    assert!(path.is_dir());
+    std::fs::remove_dir(path).unwrap();
+}
+
+#[test]
+fn malformed_page_recovery_is_retained_instead_of_opened_as_an_empty_page() {
+    let mut ws = Workspace::new(FakeSci::default());
+    ws.new_tab();
+    let template = ws.snapshot().unwrap().tabs.remove(0);
+    for kind in ["whiteboard", "image"] {
+        let tab = SessionTab { title: format!("damaged {kind}"), kind: kind.into(), text: Some("{truncated".into()), ..template.clone() };
+        ws.restore(&NoUi, &Session { tabs: vec![tab.clone()], ..Session::default() });
+        assert!(ws.snapshot().unwrap().tabs.contains(&tab));
+        assert!(ws.tabs.iter().all(|t| t.kind == TabKind::Text), "a damaged page must not be initialized and overwrite its recovery content");
+    }
+}
+
+#[test]
+fn declining_lossy_encoding_does_not_replace_the_destination() {
+    let path = std::env::temp_dir().join(format!("notepp-lossy-save-{}-{}.txt", std::process::id(), crate::session::ticket()));
+    std::fs::write(&path, "original").unwrap();
+    let job = crate::save_job::SaveJob {
+        path: path.clone(),
+        content: crate::save_job::Content::Text { text: zeroize::Zeroizing::new("\u{65e5}".into()), encoding: Enc::Ansi, key: None },
+    };
+    assert!(matches!(NoUi.write_file(job), Err(crate::error::Error::Cancelled)));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "original");
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn protected_recovery_stays_protected_if_the_disk_file_was_replaced_with_plaintext() {
+    let path = std::env::temp_dir().join(format!("notepp-protected-recovery-{}-{}.txt", std::process::id(), crate::session::ticket()));
+    std::fs::write(&path, "disk content").unwrap();
+    let (profile, key, _) = crypto::create_profile("recovery-test").unwrap();
+    let envelope = crypto::encrypt_text("unsaved protected content", &key, "txt").unwrap();
+    let mut ws = Workspace::new(FakeSci::default());
+    ws.new_tab();
+    let template = ws.snapshot().unwrap().tabs.remove(0);
+    let tab = SessionTab { path: Some(path.to_string_lossy().into_owned()), text: Some(envelope), encrypted: true, ..template };
+    ws.vault.profile = Some(profile);
+    ws.vault.dek = Some(key);
+    ws.restore(&NoUi, &Session { tabs: vec![tab], ..Session::default() });
+    assert!(ws.tabs.iter().find(|t| t.path.as_deref() == Some(&path)).unwrap().encrypted);
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn a_closed_tree_stays_closed_in_the_session() {
     let mut ws = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
     ws.new_tab();
-    assert!(!ws.snapshot().tree_hidden, "the tree shows unless the user closed it");
+    assert!(!ws.snapshot().unwrap().tree_hidden, "the tree shows unless the user closed it");
     ws.tree_hidden = true;
-    let saved = ws.snapshot();
+    let saved = ws.snapshot().unwrap();
     let mut next = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
     next.restore(&NoUi, &saved);
     assert!(next.tree_hidden);
@@ -129,7 +235,7 @@ fn with_a_probe_the_editor_never_swaps_documents() {
     ws.attach_probe(FakeSci { shown: Cell::new(7), ..FakeSci::default() });
     let (shown, swaps) = (ws.sci.shown.get(), ws.sci.swaps.get());
     ws.session_fingerprint();
-    ws.snapshot();
+    ws.snapshot().unwrap();
     ws.tab_preview(0, 3, 10);
     assert_eq!(ws.sci.swaps.get(), swaps, "the editor's document was swapped");
     assert_eq!(ws.sci.shown.get(), shown);
@@ -210,21 +316,24 @@ fn recent_list_is_deduped_newest_first_and_capped() {
 #[test]
 fn margins_follow_the_display_scale() {
     let mut ws = Workspace::new(FakeSci { next: Cell::new(100), ..FakeSci::default() });
-    let at_100 = ws.margin_widths();
+    let at_100 = ws.margin_widths(&ws.sci);
     ws.set_ui_percent(150);
-    let at_150 = ws.margin_widths();
+    let at_150 = ws.margin_widths(&ws.sci);
     assert_eq!(at_100.map(|w| w * 3 / 2), at_150);
     ws.set_ui_percent(50);
-    assert_eq!(ws.margin_widths(), at_100, "a scale under 100% is not a display scale");
+    assert_eq!(ws.margin_widths(&ws.sci), at_100, "a scale under 100% is not a display scale");
 }
 
 mod agent;
 mod agent_pages;
 mod brain;
+mod capture;
 mod dock;
 mod float_views;
 mod floats;
 mod image;
+mod library;
+mod lifecycle;
 mod word;
 
 #[test]
@@ -236,8 +345,8 @@ fn a_saved_file_can_be_marked_a_favourite_and_unmarked() {
     assert!(ws.toggle_favourite() && ws.active_is_favourite());
     assert_eq!(ws.favourites, [PathBuf::from("C:\\work\\a.txt")]);
     let file = std::env::temp_dir().join(format!("notepp_fav_{}.json", std::process::id()));
-    ws.snapshot().save(&file).unwrap();
-    let back = Session::load(&file).unwrap();
+    ws.snapshot().unwrap().save(&file).unwrap();
+    let back = Session::load(&file).unwrap().unwrap();
     let _ = std::fs::remove_file(&file);
     assert_eq!(back.favourites, ["C:\\work\\a.txt"], "favourites survive a restart");
     assert!(ws.toggle_favourite() && ws.favourites.is_empty());

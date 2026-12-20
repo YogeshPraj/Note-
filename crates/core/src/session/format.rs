@@ -219,7 +219,7 @@ pub(super) fn tab_to_json(i: usize, t: &SessionTab, active: bool) -> serde_json:
 pub(super) fn tab_from_json(v: &serde_json::Value) -> Option<SessionTab> {
     let (kind, language) = (v["type"].as_str().unwrap_or(""), v["language"].as_str().unwrap_or(""));
     // Diagrams and other tab types of the older app have no counterpart here.
-    if matches!(kind, "drawio" | "game" | "diff" | "tasks" | "vault") || language == "drawio" {
+    if !matches!(kind, "" | "text" | "whiteboard" | "image") || language == "drawio" {
         return None;
     }
     let whiteboard = kind == "whiteboard" || language == "whiteboard";
@@ -227,6 +227,10 @@ pub(super) fn tab_from_json(v: &serde_json::Value) -> Option<SessionTab> {
     let path = v["filePath"].as_str().filter(|p| !p.is_empty()).map(String::from);
     let encrypted = v["encrypted"].as_bool().unwrap_or(false);
     let dirty = v["dirty"].as_bool().unwrap_or(false);
+    let recovery = if encrypted { &v["envelope"] } else { &v["content"] };
+    if dirty && !recovery.is_string() {
+        return None;
+    }
     let text = if encrypted {
         v["envelope"].as_str().map(String::from)
     } else if path.is_none() || dirty || path.as_deref().is_some_and(|p| !std::path::Path::new(p).exists()) {

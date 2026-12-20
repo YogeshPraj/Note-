@@ -9,7 +9,9 @@ use std::rc::Rc;
 use wxdragon::dc::DeviceContext;
 use wxdragon::prelude::*;
 
-use super::a11y::{Item, Items, Role};
+use super::a11y::Items;
+#[cfg(test)]
+use super::a11y::{Item, Role};
 use crate::geom::{Rect, Rgb};
 use crate::paint::outline;
 use crate::theme;
@@ -27,46 +29,8 @@ const KEY_LEFT: i32 = 314;
 const KEY_RIGHT: i32 = 316;
 const KEY_NUMPAD_ENTER: i32 = 370;
 
-/// Where the keyboard should go when it leaves a bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Exit {
-    Next,
-    Previous,
-    Editor,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    Back,
-    Forward,
-    First,
-    Last,
-}
-
-/// The items the keyboard can land on, in screen order.
-fn targets(items: &[Item]) -> Vec<usize> {
-    let mut found: Vec<usize> = (0..items.len()).filter(|&i| items[i].role != Role::Text && !items[i].disabled).collect();
-    found.sort_by_key(|&i| items[i].rect.l);
-    found
-}
-
-/// Where the keyboard lands on entering: the active tab, else the first item. (A selected button is one that is switched
-/// on, which says nothing about where to start.)
-fn start(items: &[Item], found: &[usize]) -> Option<usize> {
-    found.iter().copied().find(|&i| items[i].selected && items[i].role == Role::Tab).or_else(|| found.first().copied())
-}
-
-/// Where `step` goes from `at`; it stops at the ends. An item that is gone or disabled counts as the first.
-fn moved(found: &[usize], at: usize, step: Step) -> Option<usize> {
-    let here = found.iter().position(|&i| i == at).unwrap_or(0);
-    let to = match step {
-        Step::Back => here.saturating_sub(1),
-        Step::Forward => (here + 1).min(found.len().checked_sub(1)?),
-        Step::First => 0,
-        Step::Last => found.len().checked_sub(1)?,
-    };
-    found.get(to).copied()
-}
+pub use notepp_ui_contract::accessibility::Exit;
+use notepp_ui_contract::accessibility::{Step, moved, start, targets};
 
 type Press = Rc<dyn Fn(usize)>;
 
@@ -132,8 +96,7 @@ impl KeyNav {
     /// Bring the keyboard here. False if the bar is hidden or has nothing to land on.
     pub fn enter(&self) -> bool {
         let items = self.items.snapshot();
-        let found = targets(&items);
-        let Some(at) = start(&items, &found).filter(|_| self.panel.is_shown()) else { return false };
+        let Some(at) = start(&items).filter(|_| self.panel.is_shown()) else { return false };
         self.panel.set_focus();
         self.place(Some(at));
         true
@@ -211,17 +174,17 @@ mod tests {
     #[test]
     fn entering_starts_on_the_selected_item_else_the_first() {
         let mut items = vec![item(Role::Tab, 0), item(Role::Tab, 20)];
-        assert_eq!(start(&items, &targets(&items)), Some(0));
+        assert_eq!(start(&items), Some(0));
         items[1].selected = true;
-        assert_eq!(start(&items, &targets(&items)), Some(1));
-        assert_eq!(start(&[], &[]), None);
+        assert_eq!(start(&items), Some(1));
+        assert_eq!(start(&[]), None);
     }
 
     #[test]
     fn a_button_that_is_switched_on_is_not_where_the_keyboard_starts() {
         let mut items = vec![item(Role::Button, 0), item(Role::Button, 20)];
         items[1].selected = true;
-        assert_eq!(start(&items, &targets(&items)), Some(0));
+        assert_eq!(start(&items), Some(0));
     }
 
     #[test]

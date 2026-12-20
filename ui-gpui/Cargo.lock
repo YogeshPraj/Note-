@@ -5599,6 +5599,7 @@ name = "notepp-ui-gpui"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "gtk",
  "notepp-ui-contract",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

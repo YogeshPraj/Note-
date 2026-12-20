@@ -38,4 +38,5 @@ rust-port-iced/
 /wx/target/
 /ui-gpui/target/
 /ui-gpui/app/target/
+/ui-gpui/app/storage-test-data/
 /spike/winui/target/

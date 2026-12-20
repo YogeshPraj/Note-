@@ -8,12 +8,13 @@ use crate::{
 use gpui::{App, PathPromptOptions, PromptLevel};
 use std::{fmt, future::Future, rc::Rc};
 
-mod files;
+mod native_files;
 mod pickers;
 mod session;
 use session::{ModalState, Pending};
 
-/// Asynchronous owner-bound prompts with Kit pickers where native APIs lose contract data.
+/// Asynchronous owner-bound prompts: the system's message box and file dialogs, and Kit pickers where no system
+/// dialog fits (choices, colour, font).
 #[derive(Debug, Clone)]
 pub struct GpuiDialogs {
     window: GpuiWindow,
@@ -61,6 +62,14 @@ impl GpuiDialogs {
         });
     }
 
+    /// Wait for a system picker (`platform`) and answer with `wrap` of its choice.
+    fn system<T: 'static>(cx: &mut App, picked: Result<crate::platform::Picked<T>>, wrap: fn(Option<T>) -> Response, pending: Rc<Pending>) {
+        match picked {
+            Ok(picked) => Self::wait(cx, pending, async move { picked.await.map(wrap) }),
+            Err(error) => pending.finish(Err(error), cx),
+        }
+    }
+
     fn folder(context: &mut GpuiContext<'_>, title: String, pending: Rc<Pending>) {
         let receiver = context.app.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(title.into()) });
         Self::wait(context.app, pending, async move {
@@ -93,9 +102,16 @@ impl Dialogs<GpuiContext<'_>> for GpuiDialogs {
         match request {
             Request::Message(message) => Self::message(context, &message, pending),
             Request::Folder { title } => Self::folder(context, title, pending),
-            Request::Open(request) => files::present(context, request, false, pending),
-            Request::Save(request) => files::present(context, request, true, pending),
-            request => pickers::present(context, request, pending),
+            Request::Open(request) => native_files::open(context, &request, pending),
+            Request::Save(request) => native_files::save(context, &request, pending),
+            Request::Colour(initial) => {
+                Self::system(context.app, crate::platform::pick_colour(context.window, context.app, initial), Response::Colour, pending);
+            }
+            Request::Font { face, points } if points > 0 => {
+                Self::system(context.app, crate::platform::pick_font(context.window, context.app, face, points), Response::Font, pending);
+            }
+            Request::Font { .. } => pending.finish(Err(UiError::InvalidInput("Font size must be a positive number of points")), context.app),
+            request @ Request::Choice { .. } => pickers::present(context, request, pending),
         }
     }
 }

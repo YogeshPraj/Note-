@@ -182,3 +182,12 @@ The GPUI app's hand-drawn editor canvas is gone; `EditorState`/`Editor` from gpu
 - The surface's own context menu is off; right-click shows the application's editor menu.
 - Completion keeps Note++'s pick-list, anchored to the surface's caret.
 - Column Mode no longer turns a plain drag into a rectangle; Alt+drag (the surface's) and Begin/End Select do.
+
+## The GPUI app uses the system's file, color and font dialogs
+
+Open, Save, Choose Folder, color and font requests open the operating system's own dialogs; only the choice list (no system equivalent) stays a GPUI Kit dialog. Message boxes were already the system's.
+- Files: GPUI's own prompts (IFileOpenDialog/IFileSaveDialog, NSOpenPanel/NSSavePanel, the XDG portal). They take no filter list: Save adds the chosen filter's first extension when the name has none, and Open starts in the system's last folder.
+- Windows: comdlg32's ChooseColor and ChooseFont, owned by the window, on a worker thread.
+- macOS: the shared NSColorPanel and NSFontPanel in a modal session. They have no OK/Cancel, so closing answers with what they show; an unchanged value counts as cancelled.
+- Linux: GTK's GtkColorChooserDialog and GtkFontChooserDialog (the GTK the preview's web view already loads), pumped between frames.
+- A headless test window has no native handle, so these answer `Unsupported` in tests; the dialogs themselves are native acceptance.

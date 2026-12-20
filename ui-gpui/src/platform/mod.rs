@@ -2,6 +2,7 @@
 //! Handles are borrowed only for the duration of a UI-thread operation.
 use crate::contract::{
     error::{Result, UiError},
+    geom::Rgb,
     window::State,
 };
 use gpui::Window;
@@ -9,6 +10,12 @@ use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle};
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+mod pick_gtk;
+#[cfg(target_os = "macos")]
+mod pick_macos;
+#[cfg(target_os = "windows")]
+mod pick_windows;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "linux")]
@@ -77,6 +84,61 @@ pub(crate) fn focus(window: &mut Window) -> Result<()> {
     }
     window.activate_window();
     Ok(())
+}
+
+/// The system's color picker, from `initial`; `None` when cancelled. A real OS window is required.
+///
+/// # Errors
+/// `Unsupported` for a headless window or another system; `Backend` when the system dialog fails.
+pub(crate) fn pick_colour(window: &Window, cx: &gpui::App, initial: Rgb) -> Result<Picked<Rgb>> {
+    // A headless window has no native handle, and so no system dialog.
+    let raw = handle(window)?;
+    #[cfg(target_os = "windows")]
+    {
+        let hwnd = win32(raw)?;
+        Ok(Box::pin(cx.background_executor().spawn(async move { pick_windows::colour(hwnd, initial) })))
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = raw;
+    #[cfg(target_os = "macos")]
+    return Ok(Box::pin(pick_macos::colour(initial, cx.background_executor().clone())));
+    #[cfg(target_os = "linux")]
+    return Ok(Box::pin(pick_gtk::colour(initial, cx.background_executor().clone())));
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    Err(UiError::Unsupported("a system color picker on this operating system"))
+}
+
+/// The system's font picker, from `face` at `points`; `None` when cancelled. A real OS window is required.
+///
+/// # Errors
+/// As [`pick_colour`].
+pub(crate) fn pick_font(window: &Window, cx: &gpui::App, face: String, points: i32) -> Result<Picked<(String, i32)>> {
+    let raw = handle(window)?;
+    #[cfg(target_os = "windows")]
+    {
+        let hwnd = win32(raw)?;
+        Ok(Box::pin(cx.background_executor().spawn(async move { pick_windows::font(hwnd, &face, points) })))
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = raw;
+    #[cfg(target_os = "macos")]
+    return Ok(Box::pin(pick_macos::font(face, points, cx.background_executor().clone())));
+    #[cfg(target_os = "linux")]
+    return Ok(Box::pin(pick_gtk::font(face, points, cx.background_executor().clone())));
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    Err(UiError::Unsupported("a system font picker on this operating system"))
+}
+
+/// A system picker's answer, once it closes.
+pub(crate) type Picked<T> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<T>>>>>;
+
+/// The owner's HWND as a number, which can cross to the dialog's worker thread.
+#[cfg(target_os = "windows")]
+fn win32(raw: RawWindowHandle) -> Result<isize> {
+    match raw {
+        RawWindowHandle::Win32(handle) => Ok(handle.hwnd.get()),
+        _ => Err(UiError::Unsupported("Win32 dialogs for this native handle")),
+    }
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]

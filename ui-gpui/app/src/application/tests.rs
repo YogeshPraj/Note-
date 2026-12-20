@@ -360,3 +360,4 @@ fn preview_node_navigation_rejects_completions_after_switching_documents(cx: &mu
     });
 }
 mod chrome;
+mod preview_actions;

@@ -243,7 +243,7 @@ impl Application {
     }
 
     /// F10 (empty key) focuses the menu bar; Alt+letter opens the heading with that mnemonic.
-    fn media_menu(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn media_menu(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let opened = match key.chars().next() {
             None => {
                 self.chrome.update(cx, |chrome, cx| chrome.focus_bar(Bar::Menus, window, cx));

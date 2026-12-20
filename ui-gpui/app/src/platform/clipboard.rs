@@ -237,28 +237,57 @@ mod native {
 #[cfg(target_os = "windows")]
 pub(crate) use native::{owner, publish, read_format};
 
+/// The Unicode text staged in `items`, without its terminating NUL.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn staged_text(items: &[Item]) -> Option<String> {
+    let item = items.iter().find(|i| i.format == Format::UnicodeText)?;
+    let units: Vec<u16> = item.bytes.as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)).take_while(|&u| u != 0).collect();
+    String::from_utf16(&units).ok()
+}
+
+// macOS and Linux publish through GPUI's own clipboard, which needs the application context that most callers do
+// not have: a publication is queued and written by the next render (every copy reports a message, which renders).
+// shortcut: text only (HTML falls back to its plain text, pictures and named formats are refused), until GPUI's
+// image entries are wired here.
+#[cfg(not(target_os = "windows"))]
+static PENDING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn owner(_: &gpui_kit::Window) -> io::Result<isize> {
-    Err(unsupported())
+    Ok(0)
 }
 
 #[cfg(not(target_os = "windows"))]
-pub(crate) fn publish(_: isize, _: &[Item]) -> io::Result<()> {
-    Err(unsupported())
+pub(crate) fn publish(_: isize, items: &[Item]) -> io::Result<()> {
+    let text = staged_text(items).ok_or_else(unsupported)?;
+    *PENDING.lock().map_err(|_| io::Error::other("The clipboard queue is unavailable."))? = Some(text);
+    Ok(())
 }
+
+/// Write a queued publication to the system clipboard.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn flush(cx: &gpui_kit::App) {
+    if let Some(text) = PENDING.lock().ok().and_then(|mut p| p.take()) {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+    }
+}
+
+/// Windows publishes directly; nothing is queued.
+#[cfg(target_os = "windows")]
+pub(crate) fn flush(_: &gpui_kit::App) {}
 
 /// Read one named clipboard format.
 ///
 /// # Errors
-/// Always Unsupported on this platform.
+/// Never on this platform: named formats are not read here, so the format is reported absent.
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn read_format(_: isize, _: &str, _: usize) -> io::Result<Option<Vec<u8>>> {
-    Err(unsupported())
+    Ok(None)
 }
 
 #[cfg(not(target_os = "windows"))]
 fn unsupported() -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, "Checked clipboard publication is not implemented on this platform.")
+    io::Error::new(io::ErrorKind::Unsupported, "Only text can be copied on this platform.")
 }
 
 /// Publish Unicode text only.
@@ -267,4 +296,17 @@ fn unsupported() -> io::Error {
 /// Staging, ownership or Win32 failures; the caller's source text is never modified here.
 pub(crate) fn copy_text(owner: isize, text: &str) -> io::Result<()> {
     publish(owner, &[Item::text(text)?])
+}
+
+#[cfg(test)]
+mod staged_text_tests {
+    use super::{Format, Item, staged_text};
+
+    #[test]
+    fn staged_text_decodes_the_unicode_item_without_its_nul() {
+        let html = Item { format: Format::Html, bytes: b"<b>x</b>\0".to_vec() };
+        let items = [html, Item::text("caf\u{e9} \u{1f600}").unwrap()];
+        assert_eq!(staged_text(&items).as_deref(), Some("caf\u{e9} \u{1f600}"));
+        assert_eq!(staged_text(&[Item { format: Format::Dib, bytes: vec![1, 2] }]), None);
+    }
 }

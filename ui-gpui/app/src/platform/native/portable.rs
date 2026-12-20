@@ -1,8 +1,7 @@
 //! The native services on systems without them. Each one reports [`NativeError::Unsupported`] so that the application
-//! still starts, edits and saves; only the tray, system-wide keys, screen capture, shell integration and the Windows
-//! start-up entry are missing there. The single-instance claim does not live here: it is a portable file lock.
+//! still starts, edits and saves; only the tray, system-wide keys, screen capture and native message boxes are missing
+//! there. The shell and start-up services are in `unix.rs`. The single-instance claim does not live here: it is a portable file lock.
 
-use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use notepp_core::edit::{DateTime, format_date_time};
@@ -14,7 +13,6 @@ use crate::platform::capture::{Selection, Shot};
 const NO_TRAY: &str = "The tray icon is only available on Windows";
 const NO_KEYS: &str = "System-wide capture keys are only available on Windows";
 const NO_CAPTURE: &str = "Screen capture is only available on Windows";
-const NO_SHELL: &str = "This shell integration is only available on Windows";
 
 pub(crate) const SLOTS: usize = 2;
 
@@ -127,42 +125,9 @@ pub(crate) fn ask_retry(_title: &str, _text: &str) -> Result<bool, NativeError> 
     Err(NativeError::Unsupported("Message boxes are only available on Windows"))
 }
 
-pub(crate) fn read_run_value(_name: &str) -> Result<Option<String>, NativeError> {
-    Err(NativeError::Unsupported("Start with the system is only available on Windows"))
-}
-
-pub(crate) fn write_run_value(_name: &str, _value: &str) -> Result<(), NativeError> {
-    Err(NativeError::Unsupported("Start with the system is only available on Windows"))
-}
-
-pub(crate) fn delete_run_value(_name: &str) -> Result<bool, NativeError> {
-    Err(NativeError::Unsupported("Start with the system is only available on Windows"))
-}
-
-pub(crate) fn reveal(_path: &Path) -> Result<(), NativeError> {
-    Err(NativeError::Unsupported(NO_SHELL))
-}
-
-pub(crate) fn open_default(_target: &str) -> Result<(), NativeError> {
-    Err(NativeError::Unsupported(NO_SHELL))
-}
-
-pub(crate) fn open_with(_program: &str, _path: &Path) -> Result<(), NativeError> {
-    Err(NativeError::Unsupported(NO_SHELL))
-}
-
-pub(crate) fn open_terminal(_dir: Option<&Path>) -> Result<(), NativeError> {
-    Err(NativeError::Unsupported(NO_SHELL))
-}
-
-pub(crate) fn recycle(_path: &Path) -> Result<(), NativeError> {
-    Err(NativeError::Unsupported("The recycle bin is only available on Windows"))
-}
-
-/// The civil date and time in UTC; the time-zone database is not available without the operating system's API.
+/// The local date and time from the system; UTC when the system's `date` cannot run.
 pub(crate) fn local_time() -> DateTime {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    civil(seconds)
+    super::unix::local_time().unwrap_or_else(|| civil(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())))
 }
 
 pub(crate) fn regional_date_time(long: bool) -> Result<String, NativeError> {

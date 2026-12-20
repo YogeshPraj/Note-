@@ -10,8 +10,13 @@
 mod error;
 #[allow(clippy::trivially_copy_pass_by_ref)]
 mod lifecycle;
+// Pure text work, built on Windows too so that its tests run there; only macOS and Linux use it.
+#[cfg_attr(windows, allow(dead_code))]
+mod autostart_file;
 #[cfg(not(windows))]
 mod portable;
+#[cfg(not(windows))]
+mod unix;
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -67,8 +72,8 @@ pub(crate) use open::open_with;
 pub(crate) use overlay::select_region;
 #[cfg(not(windows))]
 pub(crate) use portable::{
-    Activation, HotkeyService, NativeWindow, Registration, SLOTS, ScreenRect, Tray, TrayEvent, TrayImage, ask_retry, delete_run_value, grab_screen, local_time,
-    open_default, open_terminal, open_with, read_run_value, recycle, regional_date_time, reveal, select_region, write_run_value,
+    Activation, HotkeyService, NativeWindow, Registration, SLOTS, ScreenRect, Tray, TrayEvent, TrayImage, ask_retry, grab_screen, local_time,
+    regional_date_time, select_region,
 };
 #[cfg(windows)]
 pub(crate) use registry::{delete_run_value, read_run_value, write_run_value};
@@ -76,5 +81,7 @@ pub(crate) use registry::{delete_run_value, read_run_value, write_run_value};
 pub(crate) use shell::{open_default, open_terminal, recycle, reveal};
 #[cfg(windows)]
 pub(crate) use tray::{Tray, TrayEvent, TrayImage};
+#[cfg(not(windows))]
+pub(crate) use unix::{delete_run_value, open_default, open_terminal, open_with, read_run_value, recycle, reveal, write_run_value};
 #[cfg(windows)]
 pub(crate) use window::{Activation, NativeWindow, ScreenRect};

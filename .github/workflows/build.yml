@@ -160,6 +160,70 @@ jobs:
         working-directory: wx
         run: cargo audit
 
+      - name: GPUI
+        if: always()
+        working-directory: ui-gpui
+        run: cargo audit
+
+  # ---------------------------------------------------------------- GPUI flavour on macOS and Linux
+  # The GPUI application is built and tested on every push, so those platforms are known to compile. It is not yet
+  # packaged or released; a failure here never blocks the Windows release.
+  gpui:
+    name: GPUI ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x64, os: ubuntu-22.04 }
+          - { name: macOS Apple Silicon, os: macos-15 }
+    env:
+      # rust-toolchain.toml pins the Windows toolchain; use the host one here.
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libclang-dev cmake \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libfontconfig1-dev libfreetype6-dev libvulkan-dev libwayland-dev libasound2-dev libssl-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth dbus-x11
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustc --version
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ui-gpui/target
+          key: gpui-${{ runner.os }}-${{ hashFiles('ui-gpui/Cargo.lock') }}
+          restore-keys: gpui-${{ runner.os }}-
+
+      - name: Build
+        working-directory: ui-gpui
+        run: cargo build --locked -p notepp-gpui
+
+      - name: Test
+        working-directory: ui-gpui
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- cargo test --locked
+          else
+            cargo test --locked
+          fi
+
   # ---------------------------------------------------------------- Linux and macOS (experimental)
   # Built by the same wxWidgets shell, but not yet tested on those systems. A failure here never blocks the
   # Windows release; the files are added to the release when the build works.

@@ -147,6 +147,14 @@ impl Application {
             c::ID_CLOSE_ALL => self.close_all(window, cx),
             c::ID_EXIT => self.request_exit(window, cx),
             c::ID_LIBRARY => self.open_library(window, cx),
+            // As in the wx shell: paper and margins are chosen in the system print dialog itself.
+            c::ID_PAGE_SETUP => self.report("Page margins are set in the print dialog.", cx),
+            // The Library page's own buttons, reached from the palette and shortcuts while it is the active page.
+            id if (c::ID_LIBRARY_FOLDER..=c::ID_LIBRARY_CANCEL).contains(&id) => {
+                if let Some(Page::Library(view)) = self.pages.get(self.active) {
+                    view.clone().update(cx, |library, cx| library.command(id, window, cx));
+                }
+            }
             id if super::preferences::handles(id) => {
                 self.preferences_command(id, window, cx);
             }

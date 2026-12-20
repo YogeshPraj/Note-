@@ -65,6 +65,7 @@ pub(crate) struct Editor {
     last_revision: u64,
     search: Option<gpui_kit::Entity<crate::application::search::SearchView>>,
     preview: Option<gpui_kit::Entity<crate::preview::Preview>>,
+    preview_max: bool,
     state: state::State,
     palette: palette::Palette,
 }
@@ -92,6 +93,7 @@ impl Editor {
             last_revision: 0,
             search: None,
             preview: None,
+            preview_max: false,
             state: state::State::default(),
             palette: palette::Palette::default(),
         }
@@ -117,9 +119,11 @@ impl Editor {
         cx.notify();
     }
 
-    pub(crate) fn set_preview(&mut self, preview: Option<gpui_kit::Entity<crate::preview::Preview>>, cx: &mut Context<Self>) {
-        if self.preview != preview {
+    /// The preview beside the editor; `maximized` gives it the whole area and hides the editor.
+    pub(crate) fn set_preview(&mut self, preview: Option<gpui_kit::Entity<crate::preview::Preview>>, maximized: bool, cx: &mut Context<Self>) {
+        if self.preview != preview || self.preview_max != maximized {
             self.preview = preview;
+            self.preview_max = maximized;
             cx.notify();
         }
     }
@@ -323,8 +327,8 @@ impl Render for Editor {
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(div().flex_1().min_w_0().child(editor))
-                .children(self.minimap(cx))
+                .children((!(self.preview_max && self.preview.is_some())).then(|| div().flex_1().min_w_0().child(editor)))
+                .children(self.minimap(cx).filter(|_| !(self.preview_max && self.preview.is_some())))
                 .children(self.preview.iter().map(|preview| div().flex_1().min_w_0().child(preview.clone()))),
         )
     }

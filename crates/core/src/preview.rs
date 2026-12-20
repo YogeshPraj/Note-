@@ -258,6 +258,16 @@ fn local_image_data_uri(base: &Path, dest: &str) -> Option<String> {
 
 /// Links may only go to http(s), mailto, or stay on the page (no scheme at all).
 /// The address of a link clicked in the preview, when it may go to the system's browser or mail program.
+/// The picture in a page's `copy-image:W:H:BASE64` message: width, height and RGBA bytes (four per pixel).
+pub fn parse_image(msg: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let mut parts = msg.strip_prefix("copy-image:")?.splitn(3, ':');
+    let width: u32 = parts.next()?.parse().ok()?;
+    let height: u32 = parts.next()?.parse().ok()?;
+    let pixels = crate::textools::base64_decode(parts.next()?).ok()?;
+    let expected = usize::try_from(width).ok()?.checked_mul(usize::try_from(height).ok()?)?.checked_mul(4)?;
+    (width > 0 && height > 0 && pixels.len() == expected).then_some((width, height, pixels))
+}
+
 pub fn external_link(url: &str) -> Option<&str> {
     let u = url.trim();
     let (scheme, _) = u.split_once(':')?;
@@ -277,3 +287,18 @@ fn safe_link(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod parse_image_tests {
+    use super::parse_image;
+
+    #[test]
+    fn a_picture_needs_four_bytes_for_each_pixel() {
+        let rgba = crate::textools::base64_encode(&[1, 2, 3, 255, 4, 5, 6, 255]);
+        assert_eq!(parse_image(&format!("copy-image:2:1:{rgba}")), Some((2, 1, vec![1, 2, 3, 255, 4, 5, 6, 255])));
+        assert_eq!(parse_image(&format!("copy-image:3:1:{rgba}")), None);
+        assert_eq!(parse_image("copy-image:0:0:"), None);
+        assert_eq!(parse_image("copy-image:x:1:AAAA"), None);
+        assert_eq!(parse_image("tab:next"), None);
+    }
+}

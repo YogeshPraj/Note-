@@ -214,6 +214,7 @@ impl Application {
 
 impl Render for Application {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::platform::clipboard::flush(cx);
         self.search_after_open(window, cx);
         self.update_title(window, cx);
         self.update_visibility(window, cx);

@@ -21,6 +21,7 @@ pub(super) enum Host {
     Print,
 }
 
+#[allow(clippy::struct_excessive_bools, reason = "independent switches of one pane: content changed, shown, covered, maximized")]
 #[derive(Default)]
 pub(super) struct State {
     export: export::State,
@@ -32,6 +33,8 @@ pub(super) struct State {
     pub enabled: bool,
     pub host: Host,
     pub overlay: bool,
+    /// The preview fills the document's area; the editor is hidden until it is restored.
+    pub maximized: bool,
     pub dialogs: usize,
 }
 
@@ -58,12 +61,13 @@ impl Application {
             self.cancel_diagram(cx);
             self.abort_preview_export(cx);
             self.preview.enabled = false;
+            self.preview.maximized = false;
             self.preview.task = None;
             self.preview.subscription = None;
             self.preview.view = None;
             for page in &self.pages {
                 if let Page::Document(doc) = page {
-                    doc.editor.update(cx, |editor, cx| editor.set_preview(None, cx));
+                    doc.editor.update(cx, |editor, cx| editor.set_preview(None, false, cx));
                 }
             }
             self.sync(cx);
@@ -116,7 +120,8 @@ impl Application {
         }
         if let Some(doc) = self.document() {
             let preview = self.preview.view.clone().filter(|_| self.preview.enabled);
-            doc.editor.update(cx, |editor, cx| editor.set_preview(preview, cx));
+            let maximized = self.preview.maximized;
+            doc.editor.update(cx, |editor, cx| editor.set_preview(preview, maximized, cx));
         }
         let uncovered = !self.preview.overlay && self.preview.dialogs == 0 && !self.busy();
         for (index, page) in self.pages.iter().enumerate() {
@@ -185,6 +190,38 @@ impl Application {
         Some(source)
     }
 
+    /// Let the preview fill the document's area, or put the editor back beside it.
+    fn toggle_preview_max(&mut self, cx: &mut Context<Self>) {
+        self.preview.maximized = !self.preview.maximized;
+        if let Some(view) = &self.preview.view
+            && let Err(error) = view.read(cx).eval(&format!("window.np.setMax({})", self.preview.maximized))
+        {
+            self.report(error, cx);
+        }
+        self.update_preview_visibility(cx);
+    }
+
+    /// A link clicked in the preview opens in the browser; anything but a web or mail link is ignored.
+    fn preview_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        let Some(url) = notepp_core::preview::external_link(url) else { return };
+        // As in the wx shell: handing a link to the system's browser returns at once.
+        if let Err(error) = crate::platform::native::open_default(url) {
+            self.report(format!("Cannot open the link: {error}"), cx);
+        }
+    }
+
+    /// A diagram copied from the preview's own Copy button.
+    fn preview_copy_image(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((width, height, rgba)) = notepp_core::preview::parse_image(message) else {
+            return self.report("The preview sent a picture that cannot be read.", cx);
+        };
+        let copied = crate::platform::clipboard::owner(window).and_then(|owner| crate::platform::clipboard::rich::copy_image(owner, width, height, &rgba));
+        match copied {
+            Ok(()) => self.report("Picture copied to the clipboard.", cx),
+            Err(error) => self.report(format!("The clipboard rejected the picture: {error}"), cx),
+        }
+    }
+
     pub(super) fn matches_preview(&self, binding: Binding, cx: &Context<Self>) -> bool {
         self.preview.enabled && self.document().is_some_and(|doc| doc.id == binding.document && doc.editor.read(cx).model.revision() == binding.revision)
     }
@@ -217,6 +254,10 @@ impl Application {
                 }
             }
             _ if message.starts_with("jpath:") => self.preview_node(binding, &message[6..], window, cx),
+            "max" => self.toggle_preview_max(cx),
+            _ if message.starts_with("menu:") => self.media_menu(&message[5..], window, cx),
+            _ if message.starts_with("open:") => self.preview_link(&message[5..], cx),
+            _ if message.starts_with("copy-image:") => self.preview_copy_image(message, window, cx),
             _ => self.report(format!("Preview action is not yet supported: {}", message.split(':').next().unwrap_or("unknown")), cx),
         }
     }

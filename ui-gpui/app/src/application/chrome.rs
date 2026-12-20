@@ -62,7 +62,8 @@ pub(super) fn supported(id: usize) -> bool {
         || crate::rust_editor::is_language(id)
         || super::workspace::handles(id)
         || super::layout::COMMANDS.contains(&id)
-        || matches!(id, c::ID_CANCEL_FILE_WORK | c::ID_NEXT_AREA | c::ID_PREV_AREA | c::ID_UPDATE_PILL | c::ID_COLUMN_EDITOR)
+        || (c::ID_LIBRARY_FOLDER..=c::ID_LIBRARY_CANCEL).contains(&id)
+        || matches!(id, c::ID_PAGE_SETUP | c::ID_CANCEL_FILE_WORK | c::ID_NEXT_AREA | c::ID_PREV_AREA | c::ID_UPDATE_PILL | c::ID_COLUMN_EDITOR)
 }
 
 impl Application {

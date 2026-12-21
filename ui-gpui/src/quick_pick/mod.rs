@@ -7,7 +7,7 @@ use crate::contract::{
 };
 use gpui::TestSupportExt as _;
 use gpui::component::{
-    ActiveTheme, IndexPath,
+    IndexPath,
     input::{Input, InputEvent, InputState},
     list::{List, ListEvent, ListState},
 };
@@ -214,7 +214,7 @@ impl Render for QuickPickView {
             .min_h_0()
             .p(crate::theme::length(spacing.xl))
             .gap(crate::theme::length(spacing.md))
-            .text_size(cx.theme().font_size)
+            .text_sm()
             .capture_key_down(cx.listener(Self::key))
             .child(self.name.clone())
             .child(Input::new(&self.input).id("quick-pick-filter").aria_label(self.name.clone()))

@@ -74,6 +74,20 @@ pub(crate) fn check_title(window: &Window, title: &str) -> Result<()> {
     }
 }
 
+/// Colour the system's title bar like the theme in use. Elsewhere than on Windows it follows the system.
+#[allow(clippy::unnecessary_wraps)]
+pub(crate) fn match_title_bar(window: &Window, dark: bool) -> Result<()> {
+    #[cfg(target_os = "windows")]
+    match handle(window) {
+        Ok(handle) => NativeWindow::new(handle, window)?.set_dark_title_bar(dark)?,
+        Err(UiError::Unsupported(_)) => {}
+        Err(error) => return Err(error),
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (window, dark);
+    Ok(())
+}
+
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn focus(window: &mut Window) -> Result<()> {
     #[cfg(target_os = "windows")]

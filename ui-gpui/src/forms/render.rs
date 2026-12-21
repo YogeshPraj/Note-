@@ -34,10 +34,8 @@ impl Render for Form {
             .min_h_0()
             .min_w_0()
             .gap(length(spacing.md))
-            .p(length(spacing.xl))
-            .text_size(cx.theme().font_size)
+            .text_sm()
             .text_color(cx.theme().foreground)
-            .child(Label::new(self.title.clone()))
             .child(
                 div()
                     .id(("form-body", cx.entity_id()))

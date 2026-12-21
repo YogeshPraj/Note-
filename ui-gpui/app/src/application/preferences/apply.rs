@@ -18,6 +18,7 @@ use notepp_ui_gpui::{
 use std::{fmt::Display, path::Path};
 
 pub(super) const FONT_KEY: &str = "font_family";
+pub(super) const UI_SIZE_KEY: &str = "ui_font_size";
 const MAX_FONT_NAME: usize = 128;
 
 fn failed(operation: &'static str, error: impl Display) -> UiError {
@@ -66,6 +67,11 @@ impl Application {
             }
             (FONT_KEY, _) => return Err(UiError::InvalidInput("Enter an installed font family name")),
             (intent::KEY_SHORTCUTS | intent::KEY_COLOURS | intent::KEY_CONTEXT, Value::Text(text)) => return self.apply_intent(text, window, cx),
+            (UI_SIZE_KEY, Value::Int(points)) => {
+                self.settings.ui_font_size = i32::try_from(*points).unwrap_or(0);
+                self.settings.clamp();
+                return self.settings_applied(false, window, cx);
+            }
             ("dark", Value::Bool(dark)) => return self.apply_theme(usize::from(*dark), window, cx),
             _ => {}
         }
@@ -92,13 +98,9 @@ impl Application {
     /// Make the new settings live: editors, chrome visibility, preview, and the isolated profile.
     pub(super) fn settings_applied(&mut self, rebuild: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
         colours::apply_look(&self.settings, self.dark, cx)?;
-        let palette = crate::rust_editor::Palette::resolve(&self.settings, self.dark);
         for page in &self.pages {
             if let Page::Document(doc) = page {
-                doc.editor.update(cx, |editor, cx| {
-                    editor.configure(&self.settings, cx);
-                    editor.set_palette(palette, cx);
-                });
+                doc.editor.update(cx, |editor, cx| editor.configure(&self.settings, cx));
             }
         }
         self.update_visibility(window, cx);
@@ -158,6 +160,10 @@ impl Application {
                 colours::set(&mut next, dark, &key, &hex).map_err(|error| failed("Set the colour", error))?;
                 self.settings = next;
                 self.settings_applied(false, window, cx)
+            }
+            Intent::ColourPick { dark, key } => {
+                self.choose_role_colour(dark, key, window, cx);
+                Ok(())
             }
             Intent::ColoursReset { dark } => {
                 colours::reset(&mut self.settings, dark);

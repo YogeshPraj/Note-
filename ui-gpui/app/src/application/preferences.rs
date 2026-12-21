@@ -149,7 +149,7 @@ impl Application {
 
     pub(super) fn save_preferences(&mut self, cx: &mut Context<Self>) {
         self.recovery.changed = true;
-        self.message = "Preferences changed; saving to the isolated GPUI profile.".into();
+        self.message.clear();
         self.sync(cx);
     }
 

@@ -1,4 +1,4 @@
-use super::{CANCEL, NO, OK, YES, files, message_box};
+use super::{CANCEL, DISCARD, NO, OK, SAVE, YES, files, message_box};
 use crate::contract::{
     dialog::{self, Buttons, Completion, FileRequest, FileSelection, Message, Request, Response},
     error::{Result, UiError},
@@ -56,6 +56,7 @@ impl<'a, W: WxWidget> WxDialogs<'a, W> {
             Buttons::Ok => (&[OK], ID_OK, ID_OK),
             Buttons::YesNo { safe_no } => (&[NO, YES], if safe_no { ID_NO } else { ID_YES }, ID_NO),
             Buttons::YesNoCancel => (&[CANCEL, NO, YES], ID_YES, ID_CANCEL),
+            Buttons::SaveDiscardCancel => (&[CANCEL, DISCARD, SAVE], ID_YES, ID_CANCEL),
         };
         match message_box::show(self.owner, &message.title, &message.text, Some(message.icon), choices, default, cancel) {
             ID_OK => Ok(dialog::Reply::Ok),

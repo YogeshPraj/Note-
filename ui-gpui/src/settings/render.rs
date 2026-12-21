@@ -4,6 +4,7 @@ use gpui::component::{
     ActiveTheme,
     button::Button,
     checkbox::Checkbox,
+    group_box::GroupBoxVariant,
     input::Input,
     label::Label,
     radio::{Radio, RadioGroup},
@@ -17,14 +18,9 @@ use gpui::{
 
 impl Render for Settings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id(("settings", cx.entity_id()))
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .text_size(cx.theme().font_size)
-            .text_color(cx.theme().foreground)
-            .child(KitSettings::new(("kit-settings", cx.entity_id())).state(&self.kit).pages(self.render_pages(cx)))
+        div().id(("settings", cx.entity_id())).size_full().min_h_0().min_w_0().text_sm().text_color(cx.theme().foreground).child(
+            KitSettings::new(("kit-settings", cx.entity_id())).state(&self.kit).with_group_variant(GroupBoxVariant::Outline).pages(self.render_pages(cx)),
+        )
     }
 }
 
@@ -49,7 +45,10 @@ impl Settings {
                 if items || heading {
                     groups.push(finish_group(group, items, &page.title));
                 }
-                group = SettingGroup::new().title(row.title.clone()).description(row.desc.clone());
+                group = SettingGroup::new().title(row.title.clone());
+                if !row.desc.is_empty() {
+                    group = group.description(row.desc.clone());
+                }
                 (items, heading) = (false, true);
             } else {
                 group = group.item(Self::render_item(row, cx));
@@ -63,11 +62,12 @@ impl Settings {
     fn render_item(row: &Row, cx: &Context<Self>) -> SettingItem {
         let owner = cx.entity();
         let field = row.clone();
-        SettingItem::new(row.title.clone(), SettingField::render(move |_, _, app| owner.update(app, |settings, cx| settings.render_field(&field, cx))))
-            .id(row.key)
-            .description(row.desc.clone())
-            .keywords([row.key.to_owned(), row.title.clone(), row.desc.clone()])
-            .layout(if matches!(row.control, Control::Text(_) | Control::Choice { .. } | Control::Custom(_)) { Axis::Vertical } else { Axis::Horizontal })
+        let item =
+            SettingItem::new(row.title.clone(), SettingField::render(move |_, _, app| owner.update(app, |settings, cx| settings.render_field(&field, cx))))
+                .id(row.key)
+                .keywords([row.key.to_owned(), row.title.clone(), row.desc.clone()])
+                .layout(if matches!(row.control, Control::Text(_) | Control::Choice { .. } | Control::Custom(_)) { Axis::Vertical } else { Axis::Horizontal });
+        if row.desc.is_empty() { item } else { item.description(row.desc.clone()) }
     }
 
     fn render_field(&self, row: &Row, cx: &Context<Self>) -> AnyElement {

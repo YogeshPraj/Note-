@@ -7,7 +7,11 @@ use gtk::prelude::*;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 /// Show `dialog` and wait for its answer: `read` turns an OK into the result, anything else is cancelled.
-async fn answer<D: IsA<gtk::Dialog>, T: 'static>(dialog: &D, read: impl Fn(&D) -> Option<T> + 'static, executor: &BackgroundExecutor) -> Option<T> {
+async fn answer<D, T>(dialog: &D, read: impl Fn(&D) -> Option<T> + 'static, executor: &BackgroundExecutor) -> Option<T>
+where
+    D: IsA<gtk::Dialog> + IsA<gtk::Window> + IsA<gtk::Widget>,
+    T: 'static,
+{
     let result: Rc<RefCell<Option<Option<T>>>> = Rc::default();
     let slot = result.clone();
     dialog.connect_response(move |dialog, response| {

@@ -96,6 +96,9 @@ pub struct ChromeView {
     selected: Option<usize>,
     tools: Vec<ToolItem<Icon>>,
     disabled: HashSet<usize>,
+    pressed: HashSet<usize>,
+    /// Tools from this one on belong to the open page: they sit below the tabs.
+    page_tools: usize,
     pills: Vec<Pill>,
     menus: Vec<MenuHeading>,
     header: Option<Header>,
@@ -105,6 +108,10 @@ pub struct ChromeView {
     menu: Option<Entity<MenuView>>,
     menu_at: gpui::Point<gpui::Pixels>,
     menu_native: bool,
+    /// The popup's bottom sits at `menu_at` (the status bar's menus open upwards).
+    menu_up: bool,
+    /// The mode the title bar was last coloured for.
+    dark_title: Option<bool>,
     menu_subscription: Option<Subscription>,
     tabs_focus: FocusHandle,
     new_focus: FocusHandle,
@@ -135,6 +142,8 @@ impl ChromeView {
             selected: None,
             tools: Vec::new(),
             disabled: HashSet::new(),
+            pressed: HashSet::new(),
+            page_tools: usize::MAX,
             pills: Vec::new(),
             menus: Vec::new(),
             header: None,
@@ -144,6 +153,8 @@ impl ChromeView {
             menu: None,
             menu_at: gpui::Point::default(),
             menu_native: false,
+            menu_up: false,
+            dark_title: None,
             menu_subscription: None,
             tabs_focus: cx.focus_handle().tab_stop(false),
             new_focus: cx.focus_handle(),
@@ -182,6 +193,7 @@ impl ChromeView {
             })
             .collect();
         self.tool_focus = self.tools.iter().map(|item| matches!(item, ToolItem::Button { .. }).then(|| cx.focus_handle())).collect();
+        self.page_tools = usize::MAX;
         self.tool_bounds = self.tools.iter().map(|_| std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::default()))).collect();
         self.set_pills(pills, cx);
         cx.notify();
@@ -314,6 +326,7 @@ impl ChromeView {
         popup.update(cx, |popup, cx| popup.focus(window, cx));
         self.menu = Some(popup);
         self.menu_at = at;
+        self.menu_up = false;
         self.menu_native = gpui::base::popups_beyond_window(cx) && window.supports_popup_layers();
         cx.emit(ChromeEvent::Overlay(!self.menu_native));
         cx.notify();

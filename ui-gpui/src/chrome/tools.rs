@@ -14,6 +14,31 @@ impl ChromeView {
         }
     }
 
+    /// Tools from index `from` on belong to the open page: they get their own row below the tabs, so opening a page that
+    /// has them does not move the tabs.
+    pub fn set_page_tools(&mut self, from: usize, cx: &mut Context<Self>) {
+        self.page_tools = from;
+        cx.notify();
+    }
+
+    /// Show toggles that are on as pressed.
+    pub fn set_tool_pressed(&mut self, cmd: usize, pressed: bool, cx: &mut Context<Self>) {
+        let changed = if pressed { self.pressed.insert(cmd) } else { self.pressed.remove(&cmd) };
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// Like `open_popup`, with the menu's bottom at `at`: for buttons at the bottom of the window.
+    ///
+    /// # Errors
+    /// Rejects empty menus without dismissing an existing popup.
+    pub fn open_popup_above(&mut self, entries: Vec<Entry>, at: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        self.open_popup(entries, at, window, cx)?;
+        self.menu_up = true;
+        Ok(())
+    }
+
     /// Update progress pills without replacing focus handles for unchanged commands.
     pub fn set_pills(&mut self, pills: Vec<Pill>, cx: &mut Context<Self>) {
         if self.pills.len() == pills.len()

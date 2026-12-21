@@ -14,7 +14,7 @@ use gpui_kit::{Context, HighlightStyle, SharedString, Window};
 use super::fold::{Hidden, candidates};
 use super::syntax::{Carry, Highlighter, Kind};
 
-fn style_name(kind: Kind) -> &'static [&'static str] {
+pub(super) fn style_name(kind: Kind) -> &'static [&'static str] {
     match kind {
         Kind::Keyword => &["keyword"],
         Kind::Type => &["type"],

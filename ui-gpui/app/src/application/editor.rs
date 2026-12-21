@@ -87,13 +87,16 @@ impl Application {
         self.document().map_or_else(Vec::new, |doc| {
             let editor = doc.editor.read(cx);
             let (_, _, selected) = editor.status_position();
-            vec![
-                Segment::text(format!("Selected {selected}")),
-                Segment::text(format!("Bytes {}", editor.model.len())),
+            let mut segments = vec![
+                Segment::text(format!("{} bytes", editor.model.len())),
                 Segment::button(editor.language_label(), popups::LANGUAGE),
                 Segment::text(if editor.overtype() { "OVR" } else { "INS" }),
-                Segment::button(format!("Zoom {:+}", editor.zoom_steps()), popups::ZOOM),
-            ]
+                Segment::button(format!("{}%", editor.zoom_percent()), popups::ZOOM),
+            ];
+            if selected > 0 {
+                segments.insert(0, Segment::text(format!("{selected} selected")));
+            }
+            segments
         })
     }
 

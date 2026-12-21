@@ -18,7 +18,6 @@ mod marks;
 mod minimap;
 pub(crate) mod model;
 mod ops;
-mod palette;
 mod state;
 mod styles;
 mod syntax;
@@ -27,8 +26,8 @@ mod tests;
 
 pub(crate) use column_insert::ColumnFill;
 pub(crate) use commands::{command_ids, handles, is_language};
+use gpui_kit::component::ActiveTheme as _;
 pub(crate) use limits::check_document;
-pub(crate) use palette::Palette;
 
 use gpui_kit::{
     Context, EventEmitter, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _, Window, div,
@@ -66,7 +65,6 @@ pub(crate) struct Editor {
     /// Settings changed since the surface last took them.
     surface_stale: bool,
     state: state::State,
-    palette: palette::Palette,
 }
 
 impl std::fmt::Debug for Editor {
@@ -95,7 +93,6 @@ impl Editor {
             preview_max: false,
             surface_stale: false,
             state: state::State::default(),
-            palette: palette::Palette::default(),
         }
     }
 
@@ -253,8 +250,8 @@ impl Render for Editor {
             .min_h_0()
             .key_context("NoteppEditor")
             .font_family(self.settings.font.clone())
-            .when_some(self.palette.bg, gpui_kit::Styled::bg)
-            .when_some(self.palette.fg, gpui_kit::Styled::text_color)
+            .when_some(cx.theme().highlight_theme.style.editor_background, gpui_kit::Styled::bg)
+            .when_some(cx.theme().highlight_theme.style.editor_foreground, gpui_kit::Styled::text_color)
             .text_size(px(f32::from(notepp_core::num::to_u16(self.settings.font_size.clamp(1, 96))) * 96.0 / 72.0
                 + f32::from(i16::try_from(self.state.zoom).unwrap_or_default())))
             .on_action(cx.listener(|editor, command: &crate::commands::CoreCommand, window, cx| editor.command(command.0, window, cx)))

@@ -12,7 +12,7 @@ use gpui_kit::{
         h_flex,
         input::{Input, InputEvent, InputState},
     },
-    div, px, rgb,
+    div, px, rems, rgb,
 };
 use notepp_core::settings::Settings;
 use notepp_ui_gpui::settings::{Report, Value};
@@ -80,12 +80,23 @@ impl ColourView {
 
 impl Render for ColourView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self.entries.iter().map(|(entry, input)| {
+        let rows = self.entries.iter().enumerate().map(|(index, (entry, input))| {
+            let key = entry.key;
             let swatch = colours::swatch(&input.read(cx).value()).unwrap_or(0x0080_8080);
             h_flex()
                 .gap_2()
                 .items_center()
-                .child(div().w(px(16.0)).h(px(16.0)).flex_shrink_0().border_1().border_color(cx.theme().border).bg(rgb(swatch)))
+                .child(
+                    Button::new(("colour-pick", index))
+                        .w(rems(2.25))
+                        .p_1()
+                        .accessibility_label(format!("Choose the colour of {}", entry.label))
+                        .tooltip("Choose a colour")
+                        .child(div().w(rems(1.5)).h(rems(1.125)).rounded_sm().border_1().border_color(cx.theme().border).bg(rgb(swatch)))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.send(Intent::ColourPick { dark: view.dark, key: key.to_string() }, cx);
+                        })),
+                )
                 .child(
                     h_flex()
                         .flex_1()

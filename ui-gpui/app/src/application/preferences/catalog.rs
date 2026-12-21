@@ -1,11 +1,12 @@
 //! The preferences pages: the core's page model (labels, ranges, descriptions) narrowed to rows that have an effect here,
 //! with the three big editors embedded. Rows another owner has not implemented are listed, never shown as dead controls.
 use super::{
+    apply::UI_SIZE_KEY,
     colour_view, context, context_view, intent, shortcut_view,
     state::{self, State},
 };
 use notepp_core::{
-    settings::Settings,
+    settings::{Settings, UI_FONT_SIZE},
     settings_pages::{self, Control as Core, Editor, Facts, Row as CoreRow},
 };
 use notepp_ui_gpui::settings::{Control, Custom, Page, Row};
@@ -30,7 +31,10 @@ pub(super) fn build(settings: &Settings, dark: bool, state: &State) -> Vec<Page>
     let mut missing = Vec::new();
     let mut pages = Vec::new();
     for page in settings_pages::pages(&facts(settings, dark, state)) {
-        let rows = rows(&page.rows, settings, dark, state, &mut missing);
+        let mut rows = rows(&page.rows, settings, dark, state, &mut missing);
+        if page.id == "appearance" {
+            rows.splice(0..0, interface_rows(settings));
+        }
         if !rows.is_empty() {
             pages.push(Page::new(page.id, &page.title, page.level, rows));
         }
@@ -103,6 +107,14 @@ fn font_row(settings: &Settings) -> Option<Row> {
         .then(|| Row::new(FONT_KEY, "Font family", "Installed font family name, for example Cascadia Code.", Control::Text(settings.font.clone())))
 }
 
+/// The interface text size is this application's own: the wx one follows the system.
+fn interface_rows(settings: &Settings) -> [Row; 2] {
+    let (min, max) = UI_FONT_SIZE;
+    let control = Control::Number { value: settings.ui_font_size.into(), min: min.into(), max: max.into() };
+    let desc = format!("Menus, tabs, toolbar, status bar and these pages, in points ({min} to {max}). The editor's text has its own size.");
+    [Row::new("", "Interface", "", Control::Heading), Row::new(UI_SIZE_KEY, "Interface text size", &desc, control)]
+}
+
 fn editor_row(editor: Editor, row: &CoreRow, settings: &Settings, dark: bool, state: &State) -> Option<Row> {
     let (key, height) = match editor {
         Editor::Shortcuts => (intent::KEY_SHORTCUTS, 520),
@@ -156,6 +168,7 @@ mod tests {
     fn implemented_service_rows_show_and_pages_validate() {
         let pages = build(&Settings::default(), true, &State::default());
         let keys: Vec<_> = pages.iter().flat_map(|p| &p.rows).map(|row| row.key).collect();
+        assert!(keys.contains(&UI_SIZE_KEY));
         assert!(keys.contains(&"mcp_on") && keys.contains(&"start_with_os"));
         assert!(pages.iter().all(|p| p.rows.iter().all(|r| !matches!(r.control, Control::Heading) || r.key.is_empty())));
         assert_eq!(pages[0].level, 0);

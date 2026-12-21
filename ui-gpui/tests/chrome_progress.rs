@@ -130,7 +130,7 @@ fn toolbar_dropdown_uses_measured_button_and_dispatches_once(cx: &mut TestAppCon
         });
         window.render_frame(app);
         assert!(window.find("kit-toolbar").bounds().size.height <= gpui::px(40.));
-        assert_eq!(window.find_by_label("Export").bounds().size.height, gpui::px(28.));
+        assert_eq!(window.find_by_label("Export").bounds().size.height, gpui::rems(1.875).to_pixels(window.rem_size()));
         chrome.update(app, |chrome, cx| chrome.open_tool_popup(7, entries(), window, cx).unwrap());
         window.render_frame(app);
         window.press("r", app);

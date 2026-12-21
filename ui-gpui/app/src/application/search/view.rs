@@ -6,7 +6,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Disableable as _, Selectable as _,
+        ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
         h_flex,
@@ -206,15 +206,17 @@ impl Render for SearchView {
             .max_h(window.viewport_size().height * 0.5)
             .flex_shrink_0()
             .overflow_y_scroll()
-            .p(notepp_ui_gpui::theme::length(spacing.lg))
+            .px(notepp_ui_gpui::theme::length(spacing.lg))
+            .py(notepp_ui_gpui::theme::length(spacing.md))
             .gap(notepp_ui_gpui::theme::length(spacing.md))
-            .text_size(cx.theme().font_size)
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .text_sm()
             .bg(cx.theme().background)
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| Self::key_down(event, cx)))
             .child(self.mode_row(cx))
-            .child(self.input_rows())
-            .child(self.option_rows(cx))
-            .child(self.action_row(cx));
+            .child(self.input_rows(cx))
+            .child(self.option_rows(cx));
         if !self.status.is_empty() {
             panel = panel.child(
                 div().id("search-status").flex_shrink_0().role(gpui_kit::Role::Status).text_color(cx.theme().muted_foreground).child(self.status.clone()),
@@ -229,33 +231,33 @@ impl Render for SearchView {
 
 impl SearchView {
     fn mode_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex().flex_shrink_0().flex_wrap().gap_2().children(Mode::ALL.into_iter().map(|mode| {
+        let modes = Mode::ALL.into_iter().map(|mode| {
             Button::new(("search-mode", mode as usize))
                 .ghost()
+                .small()
                 .selected(mode == self.mode)
                 .label(mode.label())
                 .on_click(cx.listener(move |view, _, window, cx| view.set_mode(mode, window, cx)))
-        }))
+        });
+        let close = Button::new("search-close")
+            .ghost()
+            .small()
+            .icon(IconName::Close)
+            .accessibility_label("Close")
+            .tooltip("Close (Esc)")
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent(Action::Close))));
+        h_flex().flex_shrink_0().gap_2().child(h_flex().flex_1().min_w_0().flex_wrap().gap_1().children(modes)).child(close)
     }
 
-    fn input_rows(&self) -> impl IntoElement {
+    fn input_rows(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let wide = |input: &Entity<InputState>, id: &'static str, name: &'static str| {
-            div()
-                .flex_basis(gpui_kit::px(240.))
-                .flex_grow_1()
-                .min_w_0()
-                .max_w_full()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(name)
-                .child(Input::new(input).id(id).aria_label(name).w_full())
+            div().flex_basis(gpui_kit::px(240.)).flex_grow_1().min_w_0().max_w_full().child(Input::new(input).id(id).aria_label(name).w_full())
         };
         let mut rows = h_flex().flex_wrap().flex_shrink_0().gap_2().child(wide(&self.find, "search-find", "Find"));
         if self.mode == Mode::Replace {
             rows = rows.child(wide(&self.replace, "search-replace", "Replace with"));
         }
-        let fields = div().flex().flex_col().flex_shrink_0().gap_2().child(rows);
+        let fields = div().flex().flex_col().flex_shrink_0().gap_2().child(rows.child(self.action_row(cx)));
         if self.mode == Mode::InFiles {
             fields.child(h_flex().flex_wrap().gap_2().child(wide(&self.directory, "search-directory", "Folder")).child(wide(
                 &self.filters,
@@ -289,17 +291,12 @@ impl SearchView {
         }
         let active = [opts.dot_all, opts.extended, flags.backward, opts.in_selection].into_iter().filter(|enabled| *enabled).count();
         let label = if active == 0 { "Advanced options".into() } else { format!("Advanced options ({active} active)") };
-        div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .gap_2()
-            .child(row)
-            .child(Button::new("search-advanced").ghost().label(label).aria_expanded(self.advanced).on_click(cx.listener(|view, _, _, cx| {
+        let row =
+            row.child(Button::new("search-advanced").ghost().small().label(label).aria_expanded(self.advanced).on_click(cx.listener(|view, _, _, cx| {
                 view.advanced = !view.advanced;
                 cx.notify();
-            })))
-            .children(self.advanced.then(|| self.advanced_options(cx)))
+            })));
+        div().flex().flex_col().flex_shrink_0().gap_2().child(row).children(self.advanced.then(|| self.advanced_options(cx)))
     }
 
     fn advanced_options(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -331,7 +328,7 @@ impl SearchView {
             Mode::Mark => &[("Mark All", Action::MarkAll), ("Clear Marks", Action::ClearMarks), ("Count", Action::Count)],
         };
         let running = self.running;
-        let mut row = h_flex().flex_shrink_0().flex_wrap().gap_2().children(actions.iter().enumerate().map(|(index, (label, action))| {
+        let mut row = h_flex().min_w_0().max_w_full().flex_wrap().gap_2().children(actions.iter().enumerate().map(|(index, (label, action))| {
             let action = *action;
             let busy = running && action != Action::Browse;
             let button = Button::new(("search-action", index)).label(*label).disabled(busy);
@@ -341,7 +338,7 @@ impl SearchView {
         if running {
             row = row.child(Button::new("search-cancel").label("Cancel").on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent(Action::Cancel)))));
         }
-        row.child(Button::new("search-close").ghost().label("Close").on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent(Action::Close)))))
+        row
     }
 
     fn result_list(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {

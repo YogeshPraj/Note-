@@ -191,3 +191,12 @@ Open, Save, Choose Folder, color and font requests open the operating system's o
 - macOS: the shared NSColorPanel and NSFontPanel in a modal session. They have no OK/Cancel, so closing answers with what they show; an unchanged value counts as cancelled.
 - Linux: GTK's GtkColorChooserDialog and GtkFontChooserDialog (the GTK the preview's web view already loads), pumped between frames.
 - A headless test window has no native handle, so these answer `Unsupported` in tests; the dialogs themselves are native acceptance.
+
+## Look of the GPUI app
+
+- Interface text size is a setting (`ui_font_size`, 8 to 24 points, default 10; Preferences > Appearance). Menus, tabs, bars and Preferences scale with it; the editor's text keeps its own size. The wx app follows the system's size and ignores it.
+- The editor takes its colours from Note++'s theme through Kit's highlight theme; there is no separate palette.
+- A Markdown page's tools sit below the tabs, so switching pages does not move the tabs. Toggles that are on look pressed.
+- The question before closing unsaved work names the file and offers Save, Don't Save and Cancel. It stays the system's message box, which Windows draws light in dark mode too.
+- On Windows the title bar follows Note++'s light or dark mode, not the system's.
+- A finished background job clears its own status message; a message it reported stays.

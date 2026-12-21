@@ -172,7 +172,7 @@ fn fill(
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     nodes.borrow_mut().push(Node { path: path.to_vec(), entries: entries.to_vec(), popup: cx.entity() });
-    popup = popup.check_side(Side::Right).scrollable(true);
+    popup = popup.check_side(Side::Right).scrollable(true).max_h(window.viewport_size().height * 0.9);
     for (index, entry) in entries.iter().enumerate() {
         popup = match entry {
             Entry::Sep => popup.separator(),
@@ -195,6 +195,7 @@ fn command_row(entry: &Entry, item: &crate::contract::menu::Item, handler: Handl
         let spacing = crate::contract::theme::Theme::default().spacing;
         div()
             .flex()
+            .flex_1()
             .items_center()
             .gap(crate::theme::length(spacing.md))
             .when_some(swatch, |row, color| {

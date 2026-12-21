@@ -126,7 +126,7 @@ impl Render for ProgressView {
             .min_w_0()
             .p(crate::theme::length(spacing.xl))
             .gap(crate::theme::length(spacing.md))
-            .text_size(cx.theme().font_size)
+            .text_sm()
             .child(self.label.clone())
             .child(div().id("worker-status").role(gpui::Role::Status).text_color(cx.theme().muted_foreground).child(self.snapshot.text.clone()))
             .child(ProgressBar::new("worker-progress").accessibility_label(self.label.clone()).value(value))

@@ -16,8 +16,12 @@ pub enum Icon {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Buttons {
     Ok,
-    YesNo { safe_no: bool },
+    YesNo {
+        safe_no: bool,
+    },
     YesNoCancel,
+    /// Unsaved work: `Yes` saves, `No` discards, `Cancel` keeps it open.
+    SaveDiscardCancel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

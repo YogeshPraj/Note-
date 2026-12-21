@@ -175,9 +175,9 @@ impl Render for LibraryView {
             .p(length(spacing.xl))
             .gap(length(spacing.md))
             .bg(cx.theme().background)
-            .text_size(cx.theme().font_size)
+            .text_sm()
             .text_color(cx.theme().foreground)
-            .child(div().child("Personal Library"))
+            .child(div().text_lg().child("Personal Library"))
             .child(
                 div()
                     .min_w_0()
@@ -185,9 +185,16 @@ impl Render for LibraryView {
                     .text_color(cx.theme().muted_foreground)
                     .child(self.root.as_ref().map_or_else(|| "No folder selected".into(), |path| path.display().to_string())),
             )
-            .child(div().flex().flex_wrap().gap(length(spacing.md)).children(self.controls.buttons.iter().map(|(_, view, _)| view.clone())))
-            .child(self.render_inputs())
-            .child(div().flex_1().min_h_0().child(container_query(move |size, _, cx| owner.read(cx).render_lists(size.width < px(600.)))))
+            // Until a folder is chosen there is nothing to search, list or open: only the way to choose one is offered.
+            .child(
+                div().flex().flex_wrap().gap(length(spacing.md)).children(
+                    self.controls.buttons.iter().filter(|(id, _, _)| self.root.is_some() || *id == ID_LIBRARY_FOLDER).map(|(_, view, _)| view.clone()),
+                ),
+            )
+            .when(self.root.is_some(), |page| {
+                page.child(self.render_inputs())
+                    .child(div().flex_1().min_h_0().child(container_query(move |size, _, cx| owner.read(cx).render_lists(size.width < px(600.)))))
+            })
             .child(div().id("library-status").role(Role::Status).child(status))
     }
 }

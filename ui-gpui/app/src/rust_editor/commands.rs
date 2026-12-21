@@ -171,9 +171,10 @@ impl Editor {
         self.state.label
     }
 
-    /// Zoom steps relative to the configured size, for the status bar.
-    pub(crate) fn zoom_steps(&self) -> i32 {
-        self.state.zoom
+    /// The text's size as a share of the configured one, for the status bar. A zoom step is one pixel; a point is 4/3 of one.
+    pub(crate) fn zoom_percent(&self) -> i32 {
+        let size = self.settings.font_size.max(1) * 4;
+        (size + self.state.zoom * 3) * 100 / size
     }
 
     pub(crate) fn overtype(&self) -> bool {

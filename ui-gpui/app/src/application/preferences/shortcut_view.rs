@@ -14,14 +14,11 @@ use gpui_kit::{
         input::{Input, InputEvent, InputState},
         list::ListItem,
     },
-    div,
+    div, uniform_list,
 };
 use notepp_core::keymap::{KeyMap, Problem};
 use notepp_ui_gpui::settings::{Report, Value};
 use std::collections::BTreeMap;
-
-/// More rows than this are not useful to scroll; the filter narrows them.
-const VISIBLE_ROWS: usize = 120;
 
 pub(super) struct ShortcutView {
     overrides: BTreeMap<String, String>,
@@ -172,20 +169,33 @@ impl ShortcutView {
         ListItem::new(("shortcut-row", row.id))
             .selected(self.selected == Some(row.id))
             .accessibility_label(format!("{}: {shown}", row.name))
-            .min_h(gpui_kit::px(32.0))
+            .w_full()
+            .h(gpui_kit::rems(2.))
+            .text_sm()
             .text_color(if conflicted { cx.theme().danger } else { cx.theme().foreground })
             .on_click(cx.listener(move |view, _, window, cx| view.select(row.id, window, cx)))
-            .child(div().flex_1().min_w_0().truncate().child(row.name))
-            .child(div().flex_shrink_0().child(shown))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_4()
+                    .child(div().flex_1().min_w_0().truncate().child(row.name))
+                    .child(div().flex_shrink_0().text_color(cx.theme().muted_foreground).child(shown)),
+            )
     }
 }
 
 impl Render for ShortcutView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let conflicted = shortcuts::conflicted(&self.problems);
         let matching = self.matching(cx);
-        let more = matching.len().saturating_sub(VISIBLE_ROWS);
-        let list = matching.into_iter().take(VISIBLE_ROWS).map(|row| self.command_row(row, conflicted.contains(&row.id), cx));
+        let list = uniform_list(
+            "shortcut-rows",
+            matching.len(),
+            cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
+                let conflicted = shortcuts::conflicted(&view.problems);
+                matching.get(range).unwrap_or_default().iter().map(|row| view.command_row(*row, conflicted.contains(&row.id), cx)).collect::<Vec<_>>()
+            }),
+        )
+        .size_full();
         div()
             .flex()
             .flex_col()
@@ -193,8 +203,7 @@ impl Render for ShortcutView {
             .gap_2()
             .child("Filter commands")
             .child(Input::new(&self.filter).id("shortcut-filter").aria_label("Filter commands"))
-            .child(div().id("shortcut-list").h(gpui_kit::px(260.0)).overflow_y_scroll().border_1().border_color(cx.theme().border).children(list))
-            .children((more > 0).then(|| div().text_color(cx.theme().muted_foreground).child(format!("{more} more commands; refine the filter."))))
+            .child(div().id("shortcut-list").h(gpui_kit::rems(20.)).border_1().border_color(cx.theme().border).child(list))
             .child(
                 div()
                     .id("shortcut-capture")

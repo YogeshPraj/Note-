@@ -4,20 +4,26 @@ use crate::{
     theme::length,
 };
 use gpui::component::{
-    ActiveTheme, Disableable, Sizable, Size,
+    ActiveTheme, Disableable, Selectable, Sizable, Size,
     button::{Button, ButtonVariants},
     separator::Separator,
     status_bar::StatusBar,
     toolbar::Toolbar,
 };
 use gpui::{
-    AnyElement, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Role, StatefulInteractiveElement, Styled, Window, anchored,
-    canvas, deferred, div, point, prelude::FluentBuilder, px,
+    Anchor, AnyElement, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Role, StatefulInteractiveElement, Styled, Window,
+    anchored, canvas, deferred, div, point, prelude::FluentBuilder, px, rems,
 };
 use std::{cell::Cell, rc::Rc};
 
 impl Render for ChromeView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = cx.theme().is_dark();
+        if self.dark_title.replace(dark) != Some(dark)
+            && let Err(error) = crate::platform::match_title_bar(window, dark)
+        {
+            cx.emit(ChromeEvent::Error(error));
+        }
         div()
             .id("application-chrome")
             .size_full()
@@ -27,8 +33,9 @@ impl Render for ChromeView {
             .text_color(cx.theme().foreground)
             .capture_key_down(cx.listener(Self::menu_key))
             .when(self.visibility.menus, |view| view.child(self.render_menus(cx)))
-            .when(self.visibility.tools, |view| view.child(self.render_tools(cx)))
+            .when(self.visibility.tools, |view| view.child(self.render_tools(false, cx)))
             .when(self.visibility.tabs, |view| view.child(self.render_tabs(cx)))
+            .when(self.visibility.tools && self.page_tools < self.tools.len(), |view| view.child(self.render_tools(true, cx)))
             .children(self.header.as_ref().map(|header| Self::render_header(header, cx)))
             .child(div().flex_1().min_h_0().children(self.content.iter().cloned()))
             .when(self.visibility.status, |view| view.child(self.render_status(cx)))
@@ -36,6 +43,7 @@ impl Render for ChromeView {
                 let layer = deferred(
                     anchored()
                         .position(self.menu_at)
+                        .when(self.menu_up, |layer| layer.anchor(Anchor::BottomLeft))
                         .snap_to_window_with_margin(length(crate::contract::theme::Theme::default().spacing.md))
                         .child(menu.clone()),
                 );
@@ -57,8 +65,8 @@ impl ChromeView {
                 div().relative().child(measure(measured)).child(
                     Button::new(("menu-heading", index))
                         .ghost()
-                        .h(px(28.))
-                        .text_size(cx.theme().font_size)
+                        .h(rems(1.875))
+                        .text_sm()
                         .label(label.clone())
                         .accessibility_label(label)
                         .track_focus(&self.menu_focus[index])
@@ -81,13 +89,21 @@ impl ChromeView {
             .children(headings)
     }
 
-    fn render_tools(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The toolbar, or (`page`) the open page's own tools below the tabs.
+    fn render_tools(&self, page: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let spacing = crate::contract::theme::Theme::default().spacing;
-        let tools: Vec<_> = self.tools.iter().enumerate().map(|(index, item)| self.render_tool(index, item, cx)).collect();
+        let tools: Vec<_> = self
+            .tools
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| (*index >= self.page_tools) == page)
+            .map(|(index, item)| self.render_tool(index, item, cx))
+            .collect();
         let pills: Vec<_> = self
             .pills
             .iter()
             .zip(&self.pill_focus)
+            .filter(|_| !page)
             .enumerate()
             .map(|(index, (pill, focus))| {
                 let cmd = pill.cmd;
@@ -101,16 +117,17 @@ impl ChromeView {
             })
             .collect();
         div()
-            .id("chrome-tools")
+            .id(if page { "chrome-page-tools" } else { "chrome-tools" })
             .role(Role::Toolbar)
             .aria_label(self.labels.tools.clone())
             .flex_shrink_0()
+            .when(page, |bar| bar.bg(cx.theme().tab_active).border_b_1().border_color(cx.theme().border))
             .capture_key_down(cx.listener(|view, event, window, cx| view.bar_key(Bar::Tools, event, window, cx)))
             .child(
-                Toolbar::new("kit-toolbar")
+                Toolbar::new(if page { "kit-page-toolbar" } else { "kit-toolbar" })
                     .w_full()
                     .min_w_0()
-                    .min_h(px(36.))
+                    .min_h(rems(2.25))
                     .p(length(spacing.sm))
                     .gap(length(spacing.sm))
                     .flex_wrap()
@@ -121,7 +138,7 @@ impl ChromeView {
 
     fn render_tool(&self, index: usize, item: &ToolItem<gpui::component::Icon>, cx: &mut Context<Self>) -> AnyElement {
         match item {
-            ToolItem::Separator => Separator::vertical().h(px(16.)).w(px(1.)).mx(px(4.)).into_any_element(),
+            ToolItem::Separator => Separator::vertical().h(rems(1.)).w(px(1.)).mx(rems(0.25)).into_any_element(),
             ToolItem::Button { cmd, tip, icon, faded } => {
                 let cmd = *cmd;
                 let disabled = self.disabled.contains(&cmd);
@@ -130,10 +147,11 @@ impl ChromeView {
                 let button = Button::new(("tool", index))
                     .ghost()
                     .with_size(Size::Small)
-                    .h(px(28.))
-                    .text_size(cx.theme().font_size)
+                    .h(rems(1.875))
+                    .text_sm()
                     .disabled(disabled)
-                    .when_some(icon.cloned(), |button, icon| button.w(px(28.)).p_0().child(icon.with_size(Size::Size(px(16.)))))
+                    .selected(self.pressed.contains(&cmd))
+                    .when_some(icon.cloned(), |button, icon| button.w(rems(1.875)).p_0().child(icon.with_size(Size::Size(cx.theme().font_size * 1.1))))
                     .when(icon.is_none(), |button| button.label(label))
                     .accessibility_label(tip.clone())
                     .tooltip(tip.clone())
@@ -182,8 +200,8 @@ impl ChromeView {
                 let content = if segment.id.is_some() {
                     Button::new(("status-segment", index))
                         .ghost()
-                        .h(px(24.))
-                        .text_size(cx.theme().font_size)
+                        .h(rems(1.625))
+                        .text_sm()
                         .label(segment.text.clone())
                         .accessibility_label(segment.text.clone())
                         .when_some(self.status_focus[index].as_ref(), Button::track_focus)
@@ -195,16 +213,9 @@ impl ChromeView {
                         }))
                         .into_any_element()
                 } else {
-                    div().child(segment.text.clone()).into_any_element()
+                    div().px(length(spacing.md)).child(segment.text.clone()).into_any_element()
                 };
-                div()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .px(length(spacing.sm))
-                    .child(measure(measured))
-                    .child(Separator::vertical().h(length(spacing.xl)))
-                    .child(content)
+                div().relative().flex().items_center().child(measure(measured)).child(Separator::vertical().h(length(spacing.xl))).child(content)
             })
             .collect();
         div()
@@ -215,9 +226,9 @@ impl ChromeView {
             .child(
                 StatusBar::new()
                     .w_full()
-                    .h(px(28.))
+                    .h(rems(1.875))
                     .py_0()
-                    .text_size(cx.theme().font_size)
+                    .text_sm()
                     .left(div().min_w_0().truncate().child(self.status_left.clone()))
                     .right(div().flex().items_center().children(segments)),
             )

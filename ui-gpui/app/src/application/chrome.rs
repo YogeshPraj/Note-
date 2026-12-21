@@ -89,7 +89,7 @@ impl Application {
             || "Note++".into(),
             |page| match page {
                 Page::Document(doc) => {
-                    let name = doc.path.as_ref().map_or_else(|| format!("Untitled {}", doc.id), |path| path.display().to_string());
+                    let name = doc.path.as_ref().map_or_else(|| format!("Untitled {}", doc.id), |path| shown_path(path));
                     format!("{}{name} - Note++", if doc.editor.read(cx).model.is_dirty() { "*" } else { "" })
                 }
                 Page::Media(view) => {
@@ -129,11 +129,13 @@ impl Application {
             segments.push(Segment::text("Recovery failed"));
         }
         let selected = self.strip_indices(cx).iter().position(|&index| index == self.active);
-        let enabled: Vec<_> = self.toolbar_commands.iter().map(|&id| (id, self.enabled(id, cx))).collect();
+        let tools: Vec<_> =
+            self.toolbar_commands.iter().map(|&id| (id, self.enabled(id, cx), id != c::ID_THEME && self.checked(id, cx) == Some(true))).collect();
         let result = self.chrome.update(cx, |chrome, cx| {
             chrome.set_tabs(tabs, selected, cx)?;
-            for (id, enabled) in enabled {
+            for (id, enabled, pressed) in tools {
                 chrome.set_tool_enabled(id, enabled, cx)?;
+                chrome.set_tool_pressed(id, pressed, cx);
             }
             chrome.set_menus(menus, cx);
             chrome.set_status(self.message.clone(), segments, cx);
@@ -160,7 +162,7 @@ impl Application {
         self.strip_indices(cx).into_iter().map(|index| self.chrome_tab(&self.pages[index], cx)).collect()
     }
 
-    fn chrome_tab(&self, page: &Page, cx: &Context<Self>) -> Tab {
+    pub(super) fn chrome_tab(&self, page: &Page, cx: &Context<Self>) -> Tab {
         match page {
             Page::Document(doc) => Tab {
                 title: doc.path.as_ref().and_then(|path| path.file_name()).map_or_else(|| format!("Untitled {}", doc.id), |name| name.to_string_lossy().into()),
@@ -205,21 +207,27 @@ impl Application {
             .iter()
             .map(|(name, spec)| MenuHeading {
                 label: name.clone(),
-                entries: menus::entries(&menus::live(name, spec, &dynamic), &keys, &|id| self.enabled(id, cx), &|id| match id {
-                    c::ID_THEME => Some(self.dark),
-                    c::ID_PREVIEW => Some(self.preview.enabled),
-                    c::ID_READONLY => self.document().map(|doc| doc.editor.read(cx).model.is_read_only()),
-                    id if (c::ID_ENGINE_BASE..c::ID_ENGINE_BASE + notepp_core::edit::SEARCH_ENGINES.len()).contains(&id) => {
-                        Some(self.native_search_engine() == id - c::ID_ENGINE_BASE)
-                    }
-                    _ => self
-                        .workspace_checked(id, cx)
-                        .or_else(|| self.layout_checked(id))
-                        .or_else(|| self.update_checked_state(id))
-                        .or_else(|| self.editor_checked(id, cx)),
-                }),
+                entries: menus::entries(&menus::live(name, spec, &dynamic), &keys, &|id| self.enabled(id, cx), &|id| self.checked(id, cx)),
             })
             .collect()
+    }
+
+    /// Whether toggle `id` is on; `None` for commands that are not toggles.
+    fn checked(&self, id: usize, cx: &Context<Self>) -> Option<bool> {
+        match id {
+            c::ID_THEME => Some(self.dark),
+            c::ID_PREVIEW => Some(self.preview.enabled),
+            c::ID_ENC_TOGGLE => self.document().map(|doc| doc.meta.protected),
+            c::ID_READONLY => self.document().map(|doc| doc.editor.read(cx).model.is_read_only()),
+            id if (c::ID_ENGINE_BASE..c::ID_ENGINE_BASE + notepp_core::edit::SEARCH_ENGINES.len()).contains(&id) => {
+                Some(self.native_search_engine() == id - c::ID_ENGINE_BASE)
+            }
+            _ => self
+                .workspace_checked(id, cx)
+                .or_else(|| self.layout_checked(id))
+                .or_else(|| self.update_checked_state(id))
+                .or_else(|| self.editor_checked(id, cx)),
+        }
     }
 
     fn segments(&self, cx: &Context<Self>) -> Vec<Segment> {
@@ -286,6 +294,11 @@ impl Page {
             Self::Palette(_) => "Command palette",
         }
     }
+}
+
+/// `path` with the system's own separators throughout.
+fn shown_path(path: &std::path::Path) -> String {
+    path.components().collect::<std::path::PathBuf>().display().to_string()
 }
 
 pub(super) fn label(id: usize, keys: &KeyMap) -> String {

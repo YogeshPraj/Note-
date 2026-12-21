@@ -44,7 +44,7 @@ const FUNCTIONS: [Code; 12] = [Code::F1, Code::F2, Code::F3, Code::F4, Code::F5,
 
 /// The key of a Windows virtual-key code (the form shortcuts are stored in); None for keys not offered here.
 fn code_of(vk: u16) -> Option<Code> {
-    let index = |base: u16| usize::from(vk.checked_sub(base)?);
+    let index = |base: u16| vk.checked_sub(base).map(usize::from);
     match vk {
         0x41..=0x5A => LETTERS.get(index(0x41)?).copied(),
         0x30..=0x39 => DIGITS.get(index(0x30)?).copied(),

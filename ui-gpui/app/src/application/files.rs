@@ -109,12 +109,14 @@ impl Application {
     }
 
     fn prompt_close(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        // The page being closed was selected first.
+        let name = self.pages.get(self.active).map_or_else(String::new, |page| self.chrome_tab(page, cx).title);
         self.present(
             Request::Message(Message {
-                title: "Save changes?".into(),
-                text: "Save this document before continuing?\nYes: Save. No: Discard changes. Cancel: Keep the document open.".into(),
+                title: format!("Do you want to save the changes to {name}?"),
+                text: "Your changes will be lost if you don't save them.".into(),
                 icon: Icon::Warning,
-                buttons: Buttons::YesNoCancel,
+                buttons: Buttons::SaveDiscardCancel,
             }),
             move |app, result, window, cx| match result {
                 Ok(Response::Message(Reply::Yes)) => app.save_page(id, window, cx),

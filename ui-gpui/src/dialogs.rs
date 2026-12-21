@@ -37,9 +37,12 @@ impl GpuiDialogs {
 
     fn message(context: &mut GpuiContext<'_>, message: &Message, pending: Rc<Pending>) {
         let replies = replies(message.buttons);
+        let saving = message.buttons == Buttons::SaveDiscardCancel;
         let answers: Vec<&str> = replies
             .iter()
             .map(|reply| match reply {
+                Reply::Yes if saving => "Save",
+                Reply::No if saving => "Don't Save",
                 Reply::Ok => "OK",
                 Reply::Yes => "Yes",
                 Reply::No => "No",
@@ -122,6 +125,7 @@ fn replies(buttons: Buttons) -> Vec<Reply> {
         Buttons::YesNo { safe_no: true } => vec![Reply::No, Reply::Yes],
         Buttons::YesNo { safe_no: false } => vec![Reply::Yes, Reply::No],
         Buttons::YesNoCancel => vec![Reply::Cancel, Reply::No, Reply::Yes],
+        Buttons::SaveDiscardCancel => vec![Reply::Yes, Reply::No, Reply::Cancel],
     }
 }
 

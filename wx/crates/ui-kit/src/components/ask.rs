@@ -26,6 +26,8 @@ pub enum Reply {
 const OK: Choice = Choice { code: ID_OK, label: "OK" };
 const YES: Choice = Choice { code: ID_YES, label: "&Yes" };
 const NO: Choice = Choice { code: ID_NO, label: "&No" };
+const SAVE: Choice = Choice { code: ID_YES, label: "&Save" };
+const DISCARD: Choice = Choice { code: ID_NO, label: "Do&n't Save" };
 const CANCEL: Choice = Choice { code: ID_CANCEL, label: "Cancel" };
 
 fn checked<T>(parent: &impl WxWidget, result: Result<T>) -> Option<T> {

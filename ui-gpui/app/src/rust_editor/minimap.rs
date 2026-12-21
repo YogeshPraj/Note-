@@ -1,5 +1,5 @@
 //! Minimap: a shrunken overview of the shared document with its visible window; click or drag to scroll. It reads the one `Model`.
-use super::{Editor, draw::syntax_colour};
+use super::{Editor, highlight::style_name};
 use gpui_kit::{
     Bounds, Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Styled as _, Window, canvas,
     component::ActiveTheme as _, div, fill, point, px, size,
@@ -86,7 +86,7 @@ impl Editor {
 
     fn paint_minimap(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let theme = cx.theme();
-        window.paint_quad(fill(bounds, self.palette.bg.unwrap_or(theme.background)));
+        window.paint_quad(fill(bounds, theme.highlight_theme.style.editor_background.unwrap_or(theme.background)));
         let (rows, stride) = self.minimap_scale(bounds.size.height);
         let lines = self.model.lines();
         let left = bounds.left() + px(4.);
@@ -106,7 +106,9 @@ impl Editor {
             bar(indent, indent + trimmed.len(), theme.muted_foreground.opacity(0.35));
             if lines.len() <= COLOURED_LINES {
                 for span in self.state.spans(lines, self.model.revision(), row * stride) {
-                    bar(span.range.start, span.range.end, syntax_colour(span.kind, theme, &self.palette).opacity(0.85));
+                    let syntax = &theme.highlight_theme.style.syntax;
+                    let colour = style_name(span.kind).iter().find_map(|name| syntax.style(name)?.color).unwrap_or(theme.foreground);
+                    bar(span.range.start, span.range.end, colour.opacity(0.85));
                 }
             }
         }

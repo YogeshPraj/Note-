@@ -94,7 +94,7 @@ impl Application {
                 doc.editor.update(cx, |editor, _| editor.model.set_read_only(loaded.read_only));
             }
         }
-        self.message = "Documents opened.".into();
+        self.message.clear();
         self.sync(cx);
     }
     fn payload_size(&self, cx: &Context<Self>) -> io::Result<usize> {
@@ -270,6 +270,7 @@ impl Application {
         self.message = message.into();
         self.editors_busy(true, cx);
         self.sync(cx);
+        let started = self.message.clone();
         let worker_cancel = cancel.clone();
         let work = cx.background_spawn(async move { work(&worker_cancel) });
         self.task = Some(cx.spawn_in(window, async move |entity, cx| {
@@ -284,6 +285,11 @@ impl Application {
                             app.closing = None;
                         }
                         complete(app, result, cancelled, window, cx);
+                        // A job that reports nothing leaves its own message; show the commands as available again either way.
+                        if app.message == started && app.cancel.is_none() {
+                            app.message.clear();
+                        }
+                        app.sync(cx);
                     })
                 })
                 .and_then(std::convert::identity)

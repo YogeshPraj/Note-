@@ -52,33 +52,45 @@ pub(super) fn entries(settings: &Settings, dark: bool) -> Vec<Entry> {
     ROLES.iter().map(|&(label, key)| Entry { label, key, hex: settings::color_of(&theme, key).map(settings::to_hex).unwrap_or_default() }).collect()
 }
 
-/// Apply the shared theme, then the user's style colours to the Kit palette entries the editor paints with: keywords (blue),
-/// types and smart-highlight tint (cyan), strings (green), numbers (magenta), macros (yellow), comments (muted text),
-/// selection, and the current line (list highlight).
+/// Apply the shared theme at the user's interface size, then the style colours of the theme in use to the editor: its page,
+/// margin, current line, selection and syntax.
 ///
 /// # Errors
 /// The shared theme could not be applied.
 pub(super) fn apply_look(settings: &Settings, dark: bool, cx: &mut gpui_kit::App) -> notepp_ui_gpui::contract::error::Result<()> {
-    notepp_ui_gpui::theme::apply(&if dark { notepp_ui_gpui::contract::theme::Theme::dark() } else { notepp_ui_gpui::contract::theme::Theme::light() }, cx)?;
-    let theme = gpui_kit::component::Theme::global_mut(cx);
-    for (key, hex) in settings.colors(dark) {
-        let Some(rgb) = settings::parse_hex(hex) else { continue };
-        let colour = notepp_ui_gpui::theme::color(rgb);
-        match key.as_str() {
-            "keyword" => theme.colors.blue = colour,
-            "ty" => theme.colors.cyan = colour,
-            "string" => theme.colors.green = colour,
-            "number" => theme.colors.magenta = colour,
-            "mac" => theme.colors.yellow = colour,
-            "comment" => theme.colors.muted_foreground = colour,
-            "sel_bg" => theme.colors.selection = colour,
-            "caret_line" => theme.colors.list_active = colour,
-            _ => {}
-        }
+    use notepp_ui_gpui::contract::{error::UiError, theme::Theme as Shared};
+    let roles = settings::themed(base(dark), settings.colors(dark));
+    let role = |key: &str| settings::color_of(&roles, key);
+    let colour = |key: &str| role(key).map(notepp_ui_gpui::theme::color);
+    let mut shared = if dark { Shared::dark() } else { Shared::light() };
+    shared.font.ui_size = settings.ui_font_size;
+    if let (Some(bg), Some(fg)) = (role("bg"), role("fg")) {
+        shared = shared.with_editor(bg, fg);
     }
-    cx.refresh_windows();
+    notepp_ui_gpui::theme::apply(&shared, cx)?;
+    let style = |key: &str| serde_json::json!({ "color": role(key).map(settings::to_hex) });
+    let syntax = serde_json::from_value(serde_json::json!({
+        "keyword": style("keyword"), "type": style("ty"), "string": style("string"), "comment": style("comment"),
+        "number": style("number"), "tag": style("mac"), "function": style("func"), "property": style("prop"),
+    }))
+    .map_err(|error| UiError::Backend { operation: "Colouring the editor", detail: error.to_string() })?;
+    gpui_kit::component::Theme::update(cx, |theme| {
+        let mut look = (*theme.highlight_theme).clone();
+        look.style.syntax = syntax;
+        look.style.editor_background = colour("bg");
+        look.style.editor_foreground = colour("fg");
+        look.style.editor_gutter_background = colour("line_no_bg");
+        look.style.editor_line_number = colour("line_no_fg");
+        look.style.editor_active_line_number = colour("fg");
+        look.style.editor_active_line = colour("caret_line").filter(|_| settings.caret_line);
+        theme.highlight_theme = std::sync::Arc::new(look);
+        if let Some(selection) = colour("sel_bg") {
+            theme.colors.selection = selection;
+        }
+    });
     Ok(())
 }
+
 /// Set one role. Only colours that differ from the built-in theme stay stored.
 ///
 /// # Errors
@@ -226,6 +238,29 @@ mod tests {
         cancel.store(true, Ordering::Relaxed);
         assert!(import(&other, &path, &cancel).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_editor_and_buttons_take_the_theme_in_use(cx: &mut gpui_kit::TestAppContext) {
+        use notepp_ui_gpui::theme::color;
+        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            let mut s = Settings { ui_font_size: 12, ..Settings::default() };
+            set(&mut s, false, "comment", "#112233").unwrap();
+            apply_look(&s, false, cx).unwrap();
+            let theme = gpui_kit::component::Theme::global(cx);
+            let style = &theme.highlight_theme.style;
+            assert_eq!(style.editor_background, Some(color((0xFF, 0xFF, 0xFF))));
+            assert!(style.editor_active_line.is_some());
+            assert_eq!(style.syntax.style("comment").and_then(|s| s.color), Some(color((0x11, 0x22, 0x33))));
+            assert_ne!(theme.colors.muted_foreground, color((0x11, 0x22, 0x33)), "the comment colour is the editor's alone");
+            assert_eq!(theme.colors.button_primary, color((0x00, 0x7A, 0xCC)));
+            assert_eq!(theme.tokens.primary, theme.colors.primary.into(), "both copies of the accent agree");
+            assert!((theme.font_size * 0.875).as_f32() - 16.0 < 0.01, "12 pt is 16 px");
+            s.caret_line = false;
+            apply_look(&s, false, cx).unwrap();
+            assert_eq!(gpui_kit::component::Theme::global(cx).highlight_theme.style.editor_active_line, None);
+        });
     }
 
     #[test]

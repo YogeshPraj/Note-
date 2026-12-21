@@ -66,12 +66,12 @@ Behavior follows long-established editor conventions; visuals follow Windows Flu
 - Original menus/toolbars, Markdown export/copy, image/whiteboard tabs and additional original workflows are
   under integration. Export/Copy dropdowns reuse the owner-bound Kit popup at measured toolbar bounds.
 - F6 and Shift+F6 cycle through visible editor/tool/tab/status areas; hidden bars are skipped.
-- The GPUI command toolbar uses Kit Toolbar layout with 28-pixel controls, 16-pixel icons and short,
-  centred group separators. Its single-row height is 36 logical pixels; narrow windows wrap controls instead
-  of clipping them. Registry labels and effective shortcuts remain in accessible names and tooltips.
+- Interface text size (Preferences > Appearance, 8 to 24 points) scales the GPUI menus, tabs, bars and Preferences.
+- The GPUI command toolbar uses Kit Toolbar layout with short, centred group separators; its controls scale with
+  the interface text size, and toggles that are on look pressed. Narrow windows wrap controls instead of clipping them. Registry labels and effective shortcuts remain in accessible names and tooltips.
   File-operation cancellation stays in progress UI and on its effective shortcut, not a permanent toolbar button.
 - Markdown formatting controls appear only when the selected editor's language is Markdown and the
-  toolbar preference is enabled. They use Kit's Lucide icons rather than long text labels; Export/Copy
+  toolbar preference is enabled. They sit below the tabs, so switching pages does not move the tabs. They use Kit's Lucide icons rather than long text labels; Export/Copy
   retain their measured dropdown anchors. Plain untitled documents no longer show disabled Markdown tools.
 - Preferences use Kit's searchable, resizable settings layout with grouped controls and full nested page paths.
   Kit sidebar navigation moves keyboard focus; Enter activates the page. Search can change the visible page

@@ -64,9 +64,8 @@ impl Application {
         self.next_id = id;
         let editor = cx.new(|cx| Editor::new(text, &self.settings, window, cx));
         self.bind_editor_events(&editor, window, cx);
-        editor.update(cx, |editor, cx| {
+        editor.update(cx, |editor, _| {
             editor.set_path_language(path.as_deref());
-            editor.set_palette(crate::rust_editor::Palette::resolve(&self.settings, self.dark), cx);
         });
         self.pages.push(Page::Document(Document {
             id,
@@ -134,6 +133,10 @@ impl Application {
     pub(super) fn command(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_editors(window, cx);
         if !self.enabled(id, cx) {
+            // Esc with nothing to cancel is not a mistake.
+            if id == c::ID_CANCEL_FILE_WORK {
+                return;
+            }
             self.report("This command is not available in the current state.", cx);
             return;
         }

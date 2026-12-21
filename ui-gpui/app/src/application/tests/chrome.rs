@@ -274,3 +274,17 @@ fn floating_tabs_are_excluded_from_strip_events_and_next_tab(cx: &mut TestAppCon
         });
     });
 }
+
+#[gpui_kit::test]
+fn a_finished_job_clears_its_message_and_gives_the_tools_back(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let (handle, app) = open(cx, &profile);
+    ui(cx, handle, |window, cx| app.update(cx, |app, cx| app.run_job("Working...", false, window, cx, |_| Ok(()), |_, (), _, _| {})));
+    ui(cx, handle, |_, cx| assert_eq!(app.read(cx).message, "Working..."));
+    cx.run_until_parked();
+    ui(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(app.read(cx).message, "");
+        assert!(!window.find(("tool", 0usize)).disabled().unwrap_or_default());
+    });
+}

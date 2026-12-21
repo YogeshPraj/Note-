@@ -8,6 +8,7 @@ use std::marker::PhantomData;
 use windows::{
     Win32::{
         Foundation::HWND,
+        Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
         UI::{
             Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled},
             WindowsAndMessaging::{
@@ -66,6 +67,13 @@ impl<'a> NativeWindow<'a> {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn set_dark_title_bar(&self, dark: bool) -> Result<()> {
+        let value = i32::from(dark);
+        // SAFETY: validated HWND; the attribute is a BOOL read during the call, and its size is passed.
+        unsafe { DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const value).cast(), 4) }
+            .map_err(|error| backend("Set the title bar colour", error))
     }
 
     pub(super) fn set_title(&self, title: &str) -> Result<()> {

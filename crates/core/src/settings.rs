@@ -13,6 +13,8 @@ use super::session::config_dir;
 pub struct Settings {
     pub font: String,
     pub font_size: i32,
+    /// Points of the menus, tabs, bars and pages around the editor (the GPUI interface; wx follows the system's size).
+    pub ui_font_size: i32,
     pub tab_width: i32,
     pub use_spaces: bool,
     /// Column of the vertical guide line; 0 = off.
@@ -59,11 +61,15 @@ pub struct Settings {
     pub brain_agents: String,
 }
 
+/// The smallest and largest interface text, in points.
+pub const UI_FONT_SIZE: (i32, i32) = (8, 24);
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             font: "Cascadia Code".into(),
             font_size: 11,
+            ui_font_size: 10,
             tab_width: 4,
             use_spaces: true,
             edge_column: 0,
@@ -130,6 +136,7 @@ impl Settings {
     /// Keep values in a sane range after the user typed them.
     pub fn clamp(&mut self) {
         self.font_size = self.font_size.clamp(6, 72);
+        self.ui_font_size = self.ui_font_size.clamp(UI_FONT_SIZE.0, UI_FONT_SIZE.1);
         self.tab_width = self.tab_width.clamp(1, 16);
         self.edge_column = self.edge_column.clamp(0, 500);
         self.passwords_auto_lock_min = self.passwords_auto_lock_min.min(1440);

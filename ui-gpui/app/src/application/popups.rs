@@ -51,10 +51,17 @@ impl Application {
     }
 
     pub(super) fn popup(&mut self, menu: &MenuSpec, x: i32, y: i32, window: &mut Window, cx: &mut Context<Self>) {
+        self.popup_at(menu, (x, y), false, window, cx);
+    }
+
+    /// Show `menu` below the point `at`, or above it (`up`).
+    fn popup_at(&mut self, menu: &MenuSpec, at: (i32, i32), up: bool, window: &mut Window, cx: &mut Context<Self>) {
         let keys = KeyMap::build(&self.settings.shortcuts);
         let entries = menus::entries(menu, &keys, &|id| self.enabled(id, cx), &|_| None);
         let chrome = self.floating_chrome(window, cx).unwrap_or_else(|| self.chrome.clone());
-        let result = chrome.update(cx, |chrome, cx| chrome.open_popup(entries, crate::platform::logical_point(x, y), window, cx));
+        let at = crate::platform::logical_point(at.0, at.1);
+        let result =
+            chrome.update(cx, |chrome, cx| if up { chrome.open_popup_above(entries, at, window, cx) } else { chrome.open_popup(entries, at, window, cx) });
         if let Err(error) = result {
             self.report(error, cx);
         }
@@ -79,6 +86,6 @@ impl Application {
             self.report("The status-bar command menu is unavailable.", cx);
             return;
         };
-        self.popup(&menu, x, y, window, cx);
+        self.popup_at(&menu, (x, y), true, window, cx);
     }
 }

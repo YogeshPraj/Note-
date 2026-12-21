@@ -294,7 +294,7 @@ impl Render for Workbench {
             .min_w_0()
             .min_h_0()
             .flex()
-            .text_size(cx.theme().font_size)
+            .text_sm()
             .bg(colors.background)
             .when(self.tree.is_some(), |bench| bench.child(self.render_tree(colors, cx)))
             .child(self.editors(colors, cx))

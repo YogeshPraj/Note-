@@ -26,6 +26,11 @@ pub(super) enum Intent {
         key: String,
         hex: String,
     },
+    /// Ask for the colour with the system's picker.
+    ColourPick {
+        dark: bool,
+        key: String,
+    },
     ColoursReset {
         dark: bool,
     },

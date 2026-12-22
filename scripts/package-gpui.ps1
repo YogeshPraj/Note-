@@ -75,14 +75,19 @@ function Build-App {
     } finally { Pop-Location }
 }
 
-# Microsoft's WebView2 loader, which the GNU build loads at run time; webview2-com-sys's build script unpacks it.
+# Microsoft's WebView2 loader, which the GNU build loads at run time. The webview2-com-sys crate the app links against
+# carries it; take that exact copy.
 function Get-Loader {
-    $loader = Get-ChildItem -Path (Join-Path $gpui 'target\release\build\webview2-com-sys-*\out\x64\WebView2Loader.dll') -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $loader) { throw 'Missing WebView2Loader.dll from the webview2-com-sys build' }
-    $signature = Get-AuthenticodeSignature $loader.FullName
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') { throw "$($loader.FullName) is not signed by Microsoft" }
-    $loader.FullName
+    Push-Location $gpui
+    try { $meta = cargo metadata --locked --format-version 1 | ConvertFrom-Json } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
+    $crate = $meta.packages | Where-Object name -EQ 'webview2-com-sys' | Select-Object -First 1
+    if (-not $crate) { throw 'webview2-com-sys is not a dependency of the GPUI app' }
+    $loader = Join-Path (Split-Path -Parent $crate.manifest_path) 'x64\WebView2Loader.dll'
+    if (-not (Test-Path -LiteralPath $loader)) { throw "Missing $loader" }
+    $signature = Get-AuthenticodeSignature $loader
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') { throw "$loader is not signed by Microsoft" }
+    $loader
 }
 
 function Assert-Imports([string]$Exe) {

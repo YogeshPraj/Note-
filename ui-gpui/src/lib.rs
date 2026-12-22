@@ -11,6 +11,7 @@ pub mod progress;
 pub mod quick_pick;
 pub mod settings;
 pub mod theme;
+pub mod tree_panel;
 mod window;
 
 pub use controls::{ControlView, GpuiButton, GpuiInput, GpuiList, GpuiToggle};

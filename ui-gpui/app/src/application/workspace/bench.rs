@@ -25,21 +25,13 @@ pub(super) struct Colors {
     pub(super) foreground: Hsla,
     pub(super) muted: Hsla,
     pub(super) border: Hsla,
-    pub(super) hover: Hsla,
     pub(super) active: Hsla,
 }
 
 impl Colors {
     pub(super) fn of(cx: &Context<Workbench>) -> Self {
         let theme = cx.theme();
-        Self {
-            background: theme.background,
-            foreground: theme.foreground,
-            muted: theme.muted_foreground,
-            border: theme.border,
-            hover: theme.list_hover,
-            active: theme.list_active,
-        }
+        Self { background: theme.background, foreground: theme.foreground, muted: theme.muted_foreground, border: theme.border, active: theme.list_active }
     }
 }
 
@@ -63,9 +55,14 @@ pub(crate) struct Workbench {
     /// The highlighted row of the Clipboard History panel.
     pub(super) side_cursor: Option<usize>,
     pub(super) overlay: Option<AnyView>,
-    pub(super) selected: Option<usize>,
-    pub(super) tree_scroll: UniformListScrollHandle,
-    pub(super) tree_focus: FocusHandle,
+    pub(super) tree_panel: gpui_kit::Entity<notepp_ui_gpui::tree_panel::TreePanel>,
+    /// The exact path behind each tree panel id.
+    pub(super) tree_paths: std::collections::HashMap<gpui_kit::SharedString, std::path::PathBuf>,
+    /// The Personal Library panel, shown under the folder tree.
+    pub(super) library: Option<AnyView>,
+    /// The Find panel, docked along the bottom under every tab rather than inside one.
+    search: Option<AnyView>,
+    _tree_events: gpui_kit::Subscription,
     pub(super) state: State,
 }
 
@@ -78,7 +75,8 @@ impl std::fmt::Debug for Workbench {
 }
 
 impl Workbench {
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (tree_panel, tree_events) = Self::tree_panel(window, cx);
         Self {
             main: None,
             main_heading: None,
@@ -89,9 +87,11 @@ impl Workbench {
             side_focus: cx.focus_handle(),
             side_cursor: None,
             overlay: None,
-            selected: None,
-            tree_scroll: UniformListScrollHandle::new(),
-            tree_focus: cx.focus_handle(),
+            tree_panel,
+            tree_paths: std::collections::HashMap::new(),
+            library: None,
+            search: None,
+            _tree_events: tree_events,
             state: State::default(),
         }
     }
@@ -105,6 +105,47 @@ impl Workbench {
     pub(crate) fn set_dock(&mut self, dock: Option<DockPane>, cx: &mut Context<Self>) {
         self.dock = dock;
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn overlay_query(&self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(overlay) = &self.state.overlay {
+            overlay.view.update(cx, |view, cx| view.set_query(query, window, cx));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn overlay_ids(&self, cx: &gpui_kit::App) -> Option<Vec<usize>> {
+        self.state.overlay.as_ref().map(|overlay| overlay.view.read(cx).ranked_ids(cx))
+    }
+
+    pub(crate) fn set_search(&mut self, search: Option<AnyView>, cx: &mut Context<Self>) {
+        self.search = search;
+        cx.notify();
+    }
+
+    pub(crate) fn set_library(&mut self, library: Option<AnyView>, cx: &mut Context<Self>) {
+        self.library = library;
+        cx.notify();
+    }
+
+    /// The folder tree over the library, in one column on the leading side.
+    fn render_left(&self, colors: Colors) -> impl IntoElement + use<> {
+        let both = self.tree.is_some() && self.library.is_some();
+        div()
+            .w(px(TREE_WIDTH))
+            .max_w(relative(0.3))
+            .min_w_0()
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .border_r_1()
+            .border_color(colors.border)
+            .when(self.tree.is_some(), |column| column.child(div().flex_1().min_h_0().child(self.tree_panel.clone())))
+            .when_some(self.library.clone(), |column, library| {
+                column.child(div().flex_1().min_h_0().when(both, |pane| pane.border_t_1().border_color(colors.border)).child(library))
+            })
     }
 
     pub(crate) fn set_overlay(&mut self, overlay: Option<AnyView>, cx: &mut Context<Self>) {
@@ -288,18 +329,17 @@ fn back_button(cx: &mut Context<Workbench>) -> impl IntoElement + use<> {
 impl Render for Workbench {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = Colors::of(cx);
-        div()
+        let panes = div()
             .relative()
-            .size_full()
+            .flex_1()
             .min_w_0()
             .min_h_0()
             .flex()
-            .text_sm()
-            .bg(colors.background)
-            .when(self.tree.is_some(), |bench| bench.child(self.render_tree(colors, cx)))
+            .when(self.tree.is_some() || self.library.is_some(), |bench| bench.child(self.render_left(colors)))
             .child(self.editors(colors, cx))
             .when(self.side.is_some(), |bench| bench.child(self.render_side(colors, cx)))
-            .when_some(self.overlay.clone(), |bench, view| bench.child(overlay(view, colors)))
+            .when_some(self.overlay.clone(), |bench, view| bench.child(overlay(view, colors)));
+        div().size_full().min_w_0().min_h_0().flex().flex_col().text_sm().bg(colors.background).child(panes).children(self.search.clone())
     }
 }
 

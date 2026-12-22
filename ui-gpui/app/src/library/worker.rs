@@ -56,13 +56,23 @@ pub(super) enum Source {
 pub(super) struct Filter {
     pub(super) text: String,
     pub(super) tags: Vec<String>,
-    pub(super) folder: Option<PathBuf>,
+}
+
+impl Filter {
+    /// One search box: words starting with `#` are exact tags, every other word must appear.
+    pub(super) fn parse(query: &str) -> Self {
+        let (tags, words): (Vec<&str>, Vec<&str>) = query.split_whitespace().partition(|word| word.starts_with('#') && word.len() > 1);
+        Self { text: words.join(" "), tags: tags.into_iter().map(str::to_owned).collect() }
+    }
 }
 
 #[derive(Debug)]
 pub(super) struct Row {
     pub(super) path: PathBuf,
-    pub(super) label: String,
+    /// The note's path under the library root.
+    pub(super) relative: PathBuf,
+    pub(super) title: String,
+    pub(super) tags: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -80,11 +90,7 @@ pub(super) fn run(source: Source, filter: &Filter, progress: &Progress) -> Resul
     let mut rows = Vec::new();
     for note in snapshot.search(&filter.text, &filter.tags, progress)? {
         check(progress)?;
-        if filter.folder.as_ref().is_some_and(|folder| !note.path.starts_with(folder)) {
-            continue;
-        }
-        let tags = note.tags.iter().map(|tag| format!("#{tag}")).collect::<Vec<_>>().join(" ");
-        rows.push(Row { path: snapshot.root().join(&note.path), label: format!("{} — {}  {tags}", note.title, note.path.display()) });
+        rows.push(Row { path: snapshot.root().join(&note.path), relative: note.path.clone(), title: note.title.clone(), tags: note.tags.clone() });
     }
     check(progress)?;
     Ok(Output { snapshot, rows })
@@ -97,6 +103,14 @@ fn check(progress: &Progress) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_query_splits_into_words_and_exact_tags() {
+        let filter = Filter::parse("  ship #work café #  #rust ");
+        assert_eq!(filter.text, "ship café #");
+        assert_eq!(filter.tags, ["#work", "#rust"]);
+        assert_eq!(Filter::parse("").text, "");
+    }
 
     #[test]
     fn cancelled_completed_work_and_superseded_results_are_rejected() {

@@ -139,13 +139,13 @@ mod tests {
 
     #[test]
     fn path_texts_follow_the_original_rules() {
-        let tabs = [tab("Untitled", None), tab("b.txt", Some("C:\\d\\b.txt"))];
+        let tabs = [tab("Untitled", None), tab("b.txt", Some("C:/d/b.txt"))];
         assert_eq!(path_text(PathText::FullPath, &tabs, 0), None);
         assert_eq!(path_text(PathText::FileName, &tabs, 0).as_deref(), Some("Untitled"));
         assert_eq!(path_text(PathText::FileName, &tabs, 1).as_deref(), Some("b.txt"));
-        assert_eq!(path_text(PathText::Directory, &tabs, 1).as_deref(), Some("C:\\d"));
+        assert_eq!(path_text(PathText::Directory, &tabs, 1).as_deref(), Some("C:/d"));
         assert_eq!(path_text(PathText::AllNames, &tabs, 1).as_deref(), Some("Untitled\r\nb.txt"));
-        assert_eq!(path_text(PathText::AllPaths, &tabs, 0).as_deref(), Some("Untitled\r\nC:\\d\\b.txt"));
+        assert_eq!(path_text(PathText::AllPaths, &tabs, 0).as_deref(), Some("Untitled\r\nC:/d/b.txt"));
         assert_eq!(path_text(PathText::AllNames, &[], 0), None);
     }
 }

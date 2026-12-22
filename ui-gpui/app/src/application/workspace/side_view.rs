@@ -6,12 +6,15 @@ use super::{
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, ScrollStrategy,
-    StatefulInteractiveElement as _, Styled as _,
-    component::button::{Button, ButtonVariants as _},
-    div,
-    prelude::FluentBuilder as _,
-    px, relative, uniform_list,
+    AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, ScrollStrategy, Styled as _,
+    component::{
+        IconName, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        empty::{Empty, EmptyDescription, EmptyHeader},
+        list::ListItem,
+        scroll::ScrollableElement as _,
+    },
+    div, px, relative, uniform_list,
 };
 use std::ops::Range;
 
@@ -49,7 +52,7 @@ impl Workbench {
             }),
         )
         .track_scroll(&self.side_scroll)
-        .flex_1();
+        .size_full();
         div()
             .id("side-pane")
             .test_support()
@@ -76,9 +79,21 @@ impl Workbench {
                     .border_color(colors.border)
                     .text_color(colors.muted)
                     .child(div().flex_1().min_w_0().truncate().child(pane.kind.title()))
-                    .child(Button::new("side-close").ghost().label("Close").on_click(cx.listener(|_, _, _, cx| cx.emit(Event::CloseSide)))),
+                    .child(
+                        Button::new("side-close")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Close)
+                            .accessibility_label("Close")
+                            .tooltip("Close the side panel")
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::CloseSide))),
+                    ),
             )
-            .child(list)
+            .child(if pane.rows.is_empty() {
+                Empty::new().header(EmptyHeader::new().description(EmptyDescription::new().child(pane.kind.empty()))).into_any_element()
+            } else {
+                div().relative().flex_1().min_h_0().child(list).vertical_scrollbar(&self.side_scroll).into_any_element()
+            })
             .into_any_element()
     }
 
@@ -104,33 +119,25 @@ impl Workbench {
 
     fn side_row(&self, index: usize, row: &SideRow, (current, cursor): (bool, bool), colors: Colors, cx: &mut Context<Self>) -> AnyElement {
         let (target, clip) = (row.target, self.side.as_ref().is_some_and(|pane| pane.kind == Kind::Clipboard));
-        div()
-            .id(("side-row", index))
+        let hint = row.hint.clone();
+        ListItem::new(("side-row", index))
+            .selected(current || cursor)
+            .accessibility_label(format!("{} {}", row.label, row.hint))
             .h(px(ROW_HEIGHT))
             .px_2()
-            .flex()
-            .items_center()
-            .justify_between()
-            .truncate()
-            .text_color(colors.foreground)
-            .when(current || cursor, |line| line.bg(colors.active))
-            .hover(|style| style.bg(colors.hover))
+            .text_sm()
             .child(div().truncate().child(row.label.clone()))
-            .child(div().text_color(colors.muted).child(row.hint.clone()))
-            .when(!clip, |line| line.on_click(cx.listener(move |_, _, _, cx| cx.emit(Event::Side(target)))))
-            .when(clip, |line| {
-                line.on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                        this.side_cursor = Some(index);
-                        this.side_focus.focus(window, cx);
-                        if event.click_count >= 2 {
-                            cx.emit(Event::Side(target));
-                        }
-                        cx.notify();
-                    }),
-                )
-            })
+            .suffix(move |_, _| div().flex_none().text_color(colors.muted).child(hint.clone()))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if clip {
+                    this.side_cursor = Some(index);
+                    this.side_focus.focus(window, cx);
+                    cx.notify();
+                }
+                if !clip || event.click_count() >= 2 {
+                    cx.emit(Event::Side(target));
+                }
+            }))
             .into_any_element()
     }
 }

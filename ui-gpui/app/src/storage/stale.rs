@@ -71,8 +71,31 @@ pub(crate) fn merge_stale<L>(primary: Option<Snapshot>, children: Vec<(L, Snapsh
         }
         base = Some(merged);
     }
-    let snapshot = base.filter(|snapshot| !snapshot.documents.is_empty() || !snapshot.media.is_empty());
+    let mut snapshot = base.filter(|snapshot| !snapshot.documents.is_empty() || !snapshot.media.is_empty());
+    if let Some(snapshot) = &mut snapshot {
+        drop_redundant(snapshot);
+    }
     Merged { snapshot, leases, notes }
+}
+
+/// Drop clean tabs whose file an earlier tab already shows, as merged sessions of crashed instances produce. A tab with
+/// unsaved text is always kept. The active tab stays on the same file.
+fn drop_redundant(snapshot: &mut Snapshot) {
+    let active_path = snapshot.documents.get(snapshot.active).and_then(|document| document.path.clone());
+    let mut kept: Vec<(usize, Document)> = Vec::new();
+    for (index, document) in std::mem::take(&mut snapshot.documents).into_iter().enumerate() {
+        let shown = document.path.as_ref().is_some_and(|path| kept.iter().any(|(_, other)| other.path.as_ref() == Some(path)));
+        if !shown || document.dirty {
+            kept.push((index, document));
+        }
+    }
+    // A dropped active copy hands over to the tab that kept its file.
+    snapshot.active = kept
+        .iter()
+        .position(|(index, _)| *index == snapshot.active)
+        .or_else(|| kept.iter().position(|(_, document)| document.path.is_some() && document.path == active_path))
+        .unwrap_or(0);
+    snapshot.documents = kept.into_iter().map(|(_, document)| document).collect();
 }
 
 /// Delete the session files of merged children, after the merged checkpoint is safely written. Browser state is kept.
@@ -136,6 +159,19 @@ mod tests {
         assert_eq!(merged.leases, [1]);
         assert_eq!(merged.snapshot.unwrap().documents.len(), 8);
         assert_eq!(merged.notes.len(), 1);
+    }
+
+    #[test]
+    fn clean_copies_of_one_file_collapse_but_edited_copies_stay() {
+        let mut primary = snapshot(&["a", "b", "c", "d"], 0);
+        for (document, (path, dirty)) in primary.documents.iter_mut().zip([("x", false), ("y", false), ("x", false), ("x", true)]) {
+            document.path = Some(PathBuf::from(path));
+            document.dirty = dirty;
+        }
+        primary.active = 2;
+        let result = merge_stale::<u8>(Some(primary), Vec::new()).snapshot.unwrap();
+        assert_eq!(result.documents.iter().map(|d| d.text.as_str()).collect::<Vec<_>>(), ["a", "b", "d"]);
+        assert_eq!(result.active, 0);
     }
 
     #[test]

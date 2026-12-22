@@ -299,7 +299,7 @@ pub(super) fn peek_text<S: Send>(s: &S, bytes: usize) -> String {
 
 /// The first `lines` non-trailing lines of `text`, each cut to `width` characters (tabs become four spaces),
 /// with "..." when there is more.
-pub(super) fn preview_lines(text: &str, lines: usize, width: usize) -> String {
+pub fn preview_lines(text: &str, lines: usize, width: usize) -> String {
     let all: Vec<&str> = text.trim_end().lines().collect();
     let mut out: Vec<String> = all
         .iter()

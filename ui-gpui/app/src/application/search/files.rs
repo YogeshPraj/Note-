@@ -52,19 +52,14 @@ impl Application {
                 }
                 let summary = outcome.summary();
                 let set = ResultSet::new(Origin::Files { root }, outcome.entries, summary.clone());
-                if let Some(view) = &app.search.view {
-                    view.update(cx, |view, cx| {
-                        view.results = Some(set);
-                        cx.notify();
-                    });
-                }
+                app.search_show(set, cx);
                 app.search_say(summary, cx);
             },
         );
     }
 
     /// Shows "Searching... N files, M hits" while the worker runs, and says so when it ended without delivering results.
-    fn watch_search(progress: Arc<Progress>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn watch_search(progress: Arc<Progress>, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |entity, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -144,12 +139,31 @@ impl Application {
                 let opened = match origin {
                     Origin::Document { id, .. } => self.search_go(id, &entry, window, cx),
                     Origin::Files { .. } => self.search_open_file(entry, window, cx),
+                    Origin::Tabs(_) => match entry.doc {
+                        Some(id) => self.search_go(id, &entry, window, cx),
+                        None => Err(SearchError::Stale("The result")),
+                    },
                 };
                 if let Err(error) = opened {
                     self.report(error, cx);
                 }
             }
             Err(error) => self.report(error, cx),
+        }
+    }
+
+    /// Open All in the result list's menu: every file of a Find in Files list, each once.
+    pub(super) fn search_open_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = self.search.view.as_ref().and_then(|view| {
+            let view = view.read(cx);
+            let set = view.results.as_ref()?;
+            let mut seen = std::collections::HashSet::new();
+            matches!(set.origin, Origin::Files { .. })
+                .then(|| set.entries.iter().filter_map(|entry| entry.path.clone()).filter(|path| seen.insert(path.clone())).collect::<Vec<_>>())
+        });
+        match paths {
+            Some(paths) if !paths.is_empty() => self.open_paths(paths, window, cx),
+            _ => self.search_say("Open All opens the files of a Find in Files list; these results are already in open tabs.", cx),
         }
     }
 
@@ -161,6 +175,9 @@ impl Application {
         let revision = match &set.origin {
             Origin::Document { id, .. } => self.search_editor(*id).map(|editor| editor.read(cx).model.revision()),
             Origin::Files { .. } => None,
+            Origin::Tabs(_) => {
+                set.entries.get(index).and_then(|entry| entry.doc).and_then(|id| self.search_editor(id)).map(|editor| editor.read(cx).model.revision())
+            }
         };
         Ok((set.origin.clone(), set.validate(index, revision)?.clone()))
     }

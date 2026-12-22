@@ -23,7 +23,7 @@
 1114	Move to Recycle &Bin	true	None
 -
 > &Print
-  1117	Print &Preview / Print...	true	None
+  1117	Print &Preview / Print...	Ctrl+P	true	None
   1118	Print No&w	true	None
   1125	Page Se&tup...	true	None
 3380	Capture &Screen	Ctrl+Alt+Shift+S	true	None
@@ -316,7 +316,7 @@
 -
 3200	Summary...	true	None
 5201	Command Palette...	Ctrl+Shift+P	true	None
-5202	Quick Open...	Ctrl+P	true	None
+5202	Quick Open...	Ctrl+Alt+P	true	None
 # E&ncoding
 7000	Encode in ANSI	true	None
 7001	Encode in UTF-8	true	None

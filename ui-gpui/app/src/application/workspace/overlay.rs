@@ -122,6 +122,11 @@ impl Application {
         }
     }
 
+    /// The command palette: entry ids are command ids.
+    pub(in crate::application) fn show_commands(&mut self, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_overlay("Command palette", items, Targets::Commands, window, cx);
+    }
+
     fn show_overlay(&mut self, name: &str, items: Vec<Item>, targets: Targets, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bench) = self.bench(cx) else {
             self.report("The workspace panel is not installed.", cx);
@@ -135,7 +140,10 @@ impl Application {
             }
         };
         let subscription = cx.subscribe_in(&view, window, |app, _, event, window, cx| app.overlay_event(event, window, cx));
+        // After the command finishes: syncing the chrome would otherwise hand the keyboard back to the editor.
         view.update(cx, |view, cx| view.focus(window, cx));
+        let focus = view.clone();
+        window.defer(cx, move |window, cx| focus.update(cx, |view, cx| view.focus(window, cx)));
         bench.update(cx, |bench, cx| {
             bench.state.scan = None;
             bench.state.overlay = Some(Overlay { view: view.clone(), targets, _subscription: subscription });
@@ -160,6 +168,7 @@ impl Application {
                 Some(page) => self.select(page, window, cx),
                 None => self.report("That document is no longer open.", cx),
             },
+            Some((Targets::Commands, command)) => self.command(command, window, cx),
             None => {}
         }
     }

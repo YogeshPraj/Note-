@@ -96,3 +96,52 @@ fn overtype_replaces_the_next_character_but_not_the_line_break(cx: &mut TestAppC
     assert_eq!(cx.update(|cx| editor.read(cx).model.text()), "XbY\nZd");
     assert_eq!(surface_text(cx, &editor), "XbY\nZd");
 }
+
+fn ctrl() -> gpui_kit::Modifiers {
+    gpui_kit::Modifiers { control: true, ..Default::default() }
+}
+
+#[gpui_kit::test]
+fn ctrl_wheel_zooms_and_editor_keys_follow_notepad_plus_plus(cx: &mut TestAppContext) {
+    let (window, editor) = open(cx, "alpha beta\ngamma delta\n");
+    cx.update_window(window.into(), |_, window, cx| editor.update(cx, |editor, cx| editor.focus(window, cx))).unwrap();
+    let row = |cx: &mut TestAppContext| editor.read_with(cx, |editor, cx| f32::from(editor.bridge.state.read(cx).line_height().unwrap_or_default()));
+    let before = row(cx);
+    let mut visual = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+    let wheel = |cx: &mut gpui_kit::VisualTestContext, notches: f32| {
+        let delta = gpui_kit::ScrollDelta::Lines(gpui_kit::point(0.0, notches * crate::platform::native::wheel_lines_per_notch()));
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: gpui_kit::point(gpui_kit::px(200.0), gpui_kit::px(20.0)),
+            delta,
+            modifiers: ctrl(),
+            ..Default::default()
+        });
+    };
+    wheel(&mut visual, 1.0);
+    wheel(&mut visual, 1.0);
+    wheel(&mut visual, -1.0);
+    assert_eq!(editor.read_with(cx, |editor, _| editor.state.zoom), 1, "two notches up, one down: one step a notch");
+    cx.update_window(window.into(), |_, window, _| window.refresh()).unwrap();
+    cx.run_until_parked();
+    assert!(row(cx) > before, "the text is drawn larger: rows {before} -> {}", row(cx));
+    cx.update_window(window.into(), |_, _, cx| editor.update(cx, |editor, _| editor.model.select(6..6).unwrap())).unwrap();
+    cx.update_window(window.into(), |_, window, cx| editor.update(cx, |editor, cx| editor.push(window, cx))).unwrap();
+    cx.simulate_keystrokes(window.into(), "ctrl-shift-delete");
+    assert_eq!(editor.read_with(cx, |editor, _| editor.model.text()), "alpha \ngamma delta\n", "Ctrl+Shift+Delete deletes to the line end");
+}
+
+#[gpui_kit::test]
+fn ctrl_click_adds_a_caret(cx: &mut TestAppContext) {
+    let (window, editor) = open(cx, "alpha beta\ngamma delta\nepsilon\n");
+    let mut visual = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+    let click = |cx: &mut gpui_kit::VisualTestContext, y: f32, modifiers: gpui_kit::Modifiers| {
+        let position = gpui_kit::point(gpui_kit::px(400.0), gpui_kit::px(y));
+        let button = gpui_kit::MouseButton::Left;
+        cx.simulate_event(gpui_kit::MouseDownEvent { position, button, modifiers, click_count: 1, ..Default::default() });
+        cx.simulate_event(gpui_kit::MouseUpEvent { position, button, modifiers, click_count: 1 });
+    };
+    click(&mut visual, 5.0, gpui_kit::Modifiers::default());
+    click(&mut visual, 45.0, ctrl());
+    let carets = editor.read_with(cx, |editor, cx| editor.bridge.state.read(cx).selections().len());
+    assert_eq!(carets, 2, "the Ctrl+click kept the first caret");
+}

@@ -62,6 +62,9 @@ mod shell;
 #[allow(unsafe_code, clippy::cast_possible_truncation)]
 mod tray;
 #[cfg(windows)]
+#[allow(unsafe_code)]
+mod wheel;
+#[cfg(windows)]
 #[allow(unsafe_code, clippy::cast_possible_truncation)]
 mod window;
 
@@ -86,6 +89,8 @@ pub(crate) use open::open_with;
 #[cfg(windows)]
 pub(crate) use overlay::select_region;
 #[cfg(not(windows))]
+pub(crate) use portable::wheel_lines_per_notch;
+#[cfg(not(windows))]
 pub(crate) use portable::{Activation, Registration, SLOTS, ScreenRect, TrayEvent, TrayImage, local_time, regional_date_time};
 #[cfg(windows)]
 pub(crate) use registry::{delete_run_value, read_run_value, write_run_value};
@@ -97,6 +102,8 @@ pub(crate) use tray::{Tray, TrayEvent, TrayImage};
 pub(crate) use tray_unix::Tray;
 #[cfg(not(windows))]
 pub(crate) use unix::{ask_retry, delete_run_value, open_default, open_terminal, open_with, read_run_value, recycle, reveal, write_run_value};
+#[cfg(windows)]
+pub(crate) use wheel::wheel_lines_per_notch;
 #[cfg(windows)]
 pub(crate) use window::{Activation, NativeWindow, ScreenRect};
 #[cfg(target_os = "macos")]

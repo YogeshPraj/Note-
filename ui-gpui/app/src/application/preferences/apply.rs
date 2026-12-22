@@ -17,7 +17,6 @@ use notepp_ui_gpui::{
 };
 use std::{fmt::Display, path::Path};
 
-pub(super) const FONT_KEY: &str = "font_family";
 pub(super) const UI_SIZE_KEY: &str = "ui_font_size";
 const MAX_FONT_NAME: usize = 128;
 
@@ -33,7 +32,6 @@ fn canonical(key: &str) -> &str {
         "show_statusbar" => "statusbar",
         "tab_width" => "tab",
         "preview_remote_images" => "remote_images",
-        "font" => FONT_KEY,
         other => other,
     }
 }
@@ -61,11 +59,6 @@ impl Application {
         }
         let key = canonical(key);
         match (key, value) {
-            (FONT_KEY, Value::Text(font)) if valid_font(font) => {
-                self.settings.font = font.trim().to_string();
-                return self.settings_applied(false, window, cx);
-            }
-            (FONT_KEY, _) => return Err(UiError::InvalidInput("Enter an installed font family name")),
             (intent::KEY_SHORTCUTS | intent::KEY_COLOURS | intent::KEY_CONTEXT, Value::Text(text)) => return self.apply_intent(text, window, cx),
             (UI_SIZE_KEY, Value::Int(points)) => {
                 self.settings.ui_font_size = i32::try_from(*points).unwrap_or(0);

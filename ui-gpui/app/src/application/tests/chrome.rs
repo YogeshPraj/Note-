@@ -1,7 +1,9 @@
-use super::{Profile, open, ui};
+use super::{Application, Profile, open, ui};
 use gpui_kit::TestAppContext;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+use notepp_core::commands as c;
 use notepp_ui_gpui::contract::{accessibility::Bar, settings::Value};
+use std::time::Duration;
 
 #[gpui_kit::test]
 fn whiteboard_pointer_event_dismisses_the_menu_without_changing_the_scene(cx: &mut TestAppContext) {
@@ -92,6 +94,44 @@ fn search_disclosure_keeps_active_options_and_reports_them_when_collapsed(cx: &m
 }
 
 #[gpui_kit::test]
+fn the_command_palette_is_a_popup_that_runs_the_chosen_command(cx: &mut TestAppContext) {
+    use notepp_core::commands as c;
+    let profile = Profile::new();
+    let (handle, app) = open(cx, &profile);
+    cx.run_until_parked();
+    let pages = cx.read(|cx| app.read(cx).pages.len());
+    ui(cx, handle, |window, cx| app.update(cx, |app, cx| app.command(c::ID_PALETTE, window, cx)));
+    ui(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        let bench = app.read(cx).workbench.clone().unwrap();
+        bench.update(cx, |bench, cx| bench.overlay_query("zoom in", window, cx));
+        assert_eq!(bench.read(cx).overlay_ids(cx).and_then(|ids| ids.first().copied()), Some(c::ID_ZOOMIN));
+        window.press("enter", cx);
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        assert_eq!(app.read(cx).pages.len(), pages, "the palette opens no tab");
+        assert_eq!(app.read(cx).settings.zoom, 1);
+    });
+}
+
+#[gpui_kit::test]
+fn the_find_bar_keeps_the_found_text_highlighted_while_it_has_focus(cx: &mut TestAppContext) {
+    use notepp_core::commands as c;
+    let profile = Profile::new();
+    let (handle, app) = open(cx, &profile);
+    ui(cx, handle, |window, cx| {
+        app.update(cx, |app, cx| app.command(c::ID_FIND, window, cx));
+        window.render_frame(cx);
+        window.click("search-find", cx);
+        let editor = app.read(cx).document().unwrap().editor.clone();
+        assert!(editor.read(cx).selection_shown(window, cx));
+        app.update(cx, super::super::Application::close_search);
+        assert!(!editor.read(cx).selection_shown(window, cx));
+    });
+}
+
+#[gpui_kit::test]
 fn search_modes_fit_narrow_windows_and_preserve_the_query(cx: &mut TestAppContext) {
     use gpui_kit::{px, size};
     use notepp_core::commands as c;
@@ -106,7 +146,7 @@ fn search_modes_fit_narrow_windows_and_preserve_the_query(cx: &mut TestAppContex
     cx.run_until_parked();
     for width in [320., 480., 1024.] {
         cx.simulate_window_resize(handle.into(), size(px(width), px(640.)));
-        for (command, actions) in [(c::ID_FIND, 4), (c::ID_REPLACE, 5), (c::ID_FIF, 2), (c::ID_MARK, 3), (c::ID_INCR, 4)] {
+        for (command, actions) in [(c::ID_FIND, 4), (c::ID_REPLACE, 5), (c::ID_FIF, 1), (c::ID_MARK, 3), (c::ID_INCR, 4)] {
             ui(cx, handle, |window, cx| {
                 app.update(cx, |app, cx| app.command(command, window, cx));
                 window.render_frame(cx);
@@ -120,7 +160,7 @@ fn search_modes_fit_narrow_windows_and_preserve_the_query(cx: &mut TestAppContex
                 for index in 0usize..actions {
                     assert!(window.find(("search-action", index)).bounds().right() <= panel.right());
                 }
-                for id in ["search-find", "search-replace", "search-directory", "search-filters"] {
+                for id in ["search-find", "search-replace", "search-directory", "search-browse", "search-filters"] {
                     if let Some(input) = window.try_find(id) {
                         assert!(input.bounds().right() <= panel.right());
                     }
@@ -287,4 +327,46 @@ fn a_finished_job_clears_its_message_and_gives_the_tools_back(cx: &mut TestAppCo
         assert_eq!(app.read(cx).message, "");
         assert!(!window.find(("tool", 0usize)).disabled().unwrap_or_default());
     });
+}
+
+// Tabs across a restart and on hover: a docked tab is saved soon after docking, and a tab previews its text.
+#[gpui_kit::test]
+fn a_docked_tab_is_saved_while_the_window_keeps_refreshing(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let paths = [profile.0.join("a.txt"), profile.0.join("b.txt")];
+    for path in &paths {
+        std::fs::write(path, "text").unwrap();
+    }
+    let (window, app) = open(cx, &profile);
+    ui(cx, window, |window, cx| app.update(cx, |app, cx| app.open_paths(paths.to_vec(), window, cx)));
+    cx.run_until_parked();
+    ui(cx, window, |window, cx| app.update(cx, |app, cx| app.command(c::ID_DOCK_BASE + 1, window, cx)));
+    // Refreshes keep arriving (status, timers); each must not push the pending write back forever.
+    for _ in 0..10 {
+        cx.executor().advance_clock(Duration::from_millis(200));
+        ui(cx, window, |_, cx| app.update(cx, Application::sync));
+        cx.run_until_parked();
+    }
+    let saved = std::fs::read_to_string(profile.0.join("layout.json")).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["dock"]["side"], "Right", "{saved}");
+}
+
+#[gpui_kit::test]
+fn a_tab_preview_shows_its_name_folder_and_first_lines(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let path = profile.0.join("notes.txt");
+    let text = (1..=20).map(|line| format!("line {line}")).collect::<Vec<_>>().join("\n");
+    std::fs::write(&path, text).unwrap();
+    let (window, app) = open(cx, &profile);
+    ui(cx, window, |window, cx| app.update(cx, |app, cx| app.open_paths(vec![path], window, cx)));
+    cx.run_until_parked();
+    let preview = ui(cx, window, |_, cx| {
+        let app = app.read(cx);
+        let position = app.strip_indices(cx).len() - 1;
+        app.tab_preview(position, cx)
+    });
+    let folder = notepp_core::library::plain(profile.0.clone()).display().to_string();
+    assert!(preview.starts_with(&format!("notes.txt\n{folder}\n\nline 1\n")), "{preview}");
+    assert!(preview.contains("line 12\n...") && !preview.contains("line 13"), "twelve lines, then a mark that more follows: {preview}");
 }

@@ -1,5 +1,5 @@
-//! The native, read-only Personal Library page. The shell owns persistence and editor tabs.
-use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Task, Window};
+//! The read-only Personal Library side panel. The shell owns persistence and editor tabs.
+use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, SharedString, Subscription, Task, Window};
 use notepp_core::{
     commands::{ID_LIBRARY_CANCEL, ID_LIBRARY_FOLDER, ID_LIBRARY_OPEN, ID_LIBRARY_REFRESH, ID_LIBRARY_SEARCH},
     keymap::KeyMap,
@@ -8,18 +8,23 @@ use notepp_core::{
 use notepp_ui_gpui::{
     GpuiContext, GpuiDialogs, GpuiWindow,
     contract::{
-        control::{Control, List, TextValue},
+        control::Control as _,
         dialog::{Dialogs, Request, Response},
         error::{Result, UiError},
     },
+    tree_panel::TreePanel,
 };
-use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::Arc,
+    time::Duration,
+};
 
-mod controls;
+mod panel;
 #[cfg(test)]
 mod tests;
 mod worker;
-use controls::Controls;
 use worker::{Filter, Jobs, Output, Row, Source};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,21 +32,25 @@ pub enum LibraryEvent {
     Open(PathBuf),
     RootSelected(PathBuf),
     Error(String),
+    Close,
 }
 
 pub struct LibraryView {
     owner: GpuiWindow,
-    controls: Controls,
+    panel: Entity<TreePanel>,
+    keys: KeyMap,
     root: Option<PathBuf>,
     snapshot: Option<Arc<Snapshot>>,
-    folders: Vec<PathBuf>,
-    folder: Option<PathBuf>,
     rows: Vec<Row>,
-    selected: Option<usize>,
+    /// The note or folder behind each panel id.
+    paths: HashMap<SharedString, PathBuf>,
+    /// Folders the user closed; every other folder shows open.
+    collapsed: HashSet<SharedString>,
     jobs: Jobs,
     status: String,
     worker: Option<Task<()>>,
     ticker: Option<Task<()>>,
+    _events: Subscription,
 }
 
 impl std::fmt::Debug for LibraryView {
@@ -56,64 +65,72 @@ impl LibraryView {
     /// Mount in the parent's existing window; no window guard or editor is created.
     ///
     /// # Errors
-    /// Returns detached-owner or control setup failures.
+    /// Returns a detached-owner failure.
     pub fn mount(root: Option<PathBuf>, owner: GpuiWindow, window: &mut Window, app: &mut App) -> Result<Entity<Self>> {
-        let mut context = GpuiContext { window, app };
-        if !owner.attached(&mut context) {
+        if !owner.attached(&mut GpuiContext { window, app }) {
             return Err(UiError::Detached);
         }
-        let controls = Controls::new(&mut context)?;
-        let view = context.app.new(|_| Self {
-            owner,
-            controls,
-            root,
-            snapshot: None,
-            folders: Vec::new(),
-            folder: None,
-            rows: Vec::new(),
-            selected: None,
-            jobs: Jobs::default(),
-            status: "Choose Folder to browse your Markdown notes.".into(),
-            worker: None,
-            ticker: None,
-        });
-        view.update(context.app, |view, cx| {
-            view.set_keymap(&KeyMap::default(), context.window, cx)?;
-            view.wire(context.window, cx)?;
-            view.sync(context.window, cx)?;
-            if view.root.is_some() {
-                view.command(ID_LIBRARY_REFRESH, context.window, cx);
+        let view = app.new(|cx| {
+            let panel = cx.new(|cx| TreePanel::new("personal-library", "Personal Library", Some("Search notes or #tag"), window, cx));
+            let events = cx.subscribe_in(&panel, window, Self::panel_event);
+            Self {
+                owner,
+                panel,
+                keys: KeyMap::default(),
+                root,
+                snapshot: None,
+                rows: Vec::new(),
+                paths: HashMap::new(),
+                collapsed: HashSet::new(),
+                jobs: Jobs::default(),
+                status: String::new(),
+                worker: None,
+                ticker: None,
+                _events: events,
             }
-            Ok(())
-        })?;
+        });
+        view.update(app, |view, cx| {
+            view.publish(cx);
+            if view.root.is_some() {
+                view.command(ID_LIBRARY_REFRESH, window, cx);
+            }
+        });
         Ok(view)
     }
 
-    /// Returns false for commands not owned by this page. Errors are displayed and emitted.
+    /// Returns false for commands not owned by this panel. Errors are displayed and emitted.
     pub fn command(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let result = match id {
             ID_LIBRARY_FOLDER => self.choose_folder(window, cx),
-            ID_LIBRARY_REFRESH => self.start(true, window, cx),
-            ID_LIBRARY_SEARCH => self.start(false, window, cx),
-            ID_LIBRARY_OPEN => {
-                self.open_selected(cx);
+            ID_LIBRARY_REFRESH => {
+                self.start(true, window, cx);
                 Ok(())
             }
-            ID_LIBRARY_CANCEL => self.cancel(window, cx),
+            ID_LIBRARY_SEARCH => {
+                self.panel.update(cx, |panel, cx| panel.focus_search(window, cx));
+                Ok(())
+            }
+            ID_LIBRARY_OPEN => {
+                let selected = self.panel.read(cx).selected_item(cx);
+                self.open(selected.as_ref(), cx);
+                Ok(())
+            }
+            ID_LIBRARY_CANCEL => {
+                self.cancel(cx);
+                Ok(())
+            }
             _ => return false,
         };
         if let Err(error) = result {
-            self.fail(error, window, cx);
+            self.fail(error, cx);
         }
         true
     }
 
-    /// Apply the shell's effective shortcuts to the shared command labels.
-    ///
-    /// # Errors
-    /// Returns detached-owner or control update failures.
-    pub fn set_keymap(&mut self, keys: &KeyMap, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        self.controls.labels(keys, &mut GpuiContext { window, app: cx })
+    /// Apply the shell's effective shortcuts to the panel's button labels.
+    pub fn set_keymap(&mut self, keys: &KeyMap, cx: &mut Context<Self>) {
+        self.keys = keys.clone();
+        self.publish(cx);
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
@@ -121,8 +138,9 @@ impl LibraryView {
             match response? {
                 Response::Folder(Some(root)) => {
                     view.root = Some(root.clone());
+                    view.collapsed.clear();
                     cx.emit(LibraryEvent::RootSelected(root));
-                    view.start(true, window, cx)?;
+                    view.start(true, window, cx);
                 }
                 Response::Folder(None) => {}
                 _ => return Err(UiError::InvalidInput("The folder picker returned a different response")),
@@ -131,42 +149,38 @@ impl LibraryView {
         })?;
         GpuiDialogs::new(&self.owner).present(
             &mut GpuiContext { window, app: cx },
-            Request::Folder { title: controls::label(ID_LIBRARY_FOLDER, &KeyMap::default()) },
+            Request::Folder { title: panel::label(ID_LIBRARY_FOLDER, &KeyMap::default()) },
             Box::new(move |response| callback(response)),
         );
         Ok(())
     }
 
-    fn start(&mut self, refresh: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+    fn start(&mut self, refresh: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.root.clone() else {
-            return Ok(());
+            return;
         };
-        let mut context = GpuiContext { window, app: cx };
-        let filter = Filter {
-            text: self.controls.query.read_text(&mut context)?,
-            tags: self.controls.tags.read_text(&mut context)?.split_whitespace().map(str::to_owned).collect(),
-            folder: if refresh { None } else { self.folder.clone() },
-        };
+        let filter = Filter::parse(&self.panel.read(cx).query(cx));
         let source = if refresh {
-            self.clear_snapshot(&mut context)?;
+            self.snapshot = None;
+            self.rows.clear();
             Source::Scan(root)
         } else if let Some(snapshot) = &self.snapshot {
             Source::Search(snapshot.clone())
         } else {
-            return Ok(());
+            // The scan still running searches with the box's latest text when it lands.
+            return;
         };
-        self.clear_rows(&mut context)?;
         let progress = self.jobs.begin();
-        self.status = if refresh { "Scanning library…" } else { "Searching library…" }.into();
+        self.status = if refresh { "Scanning library…" } else { "Searching…" }.into();
         let task_progress = progress.clone();
-        let task = context.app.background_executor().spawn(async move { worker::run(source, &filter, &task_progress) });
+        let task = cx.background_executor().spawn(async move { worker::run(source, &filter, &task_progress) });
         self.worker = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             // A destroyed owner has nowhere to display a result. Its Jobs drop cancels the worker.
             let _owner_gone = cx.update(|window, app| this.update(app, |view, cx| view.finish(&progress, result, window, cx)));
         }));
         self.poll(window, cx);
-        self.sync(window, cx)
+        self.publish(cx);
     }
 
     fn poll(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -175,11 +189,11 @@ impl LibraryView {
                 cx.background_executor().timer(Duration::from_millis(80)).await;
                 let keep = cx.update(|_, app| {
                     this.update(app, |view, cx| {
-                        if view.jobs.active().is_none() {
-                            return false;
+                        let busy = view.jobs.active().is_some();
+                        if busy {
+                            view.publish_status(cx);
                         }
-                        cx.notify();
-                        true
+                        busy
                     })
                 });
                 if !matches!(keep, Ok(Ok(true))) {
@@ -202,81 +216,44 @@ impl LibraryView {
         match result {
             Ok(output) => {
                 let scanned = self.snapshot.is_none();
-                self.folders = output.snapshot.folders().to_vec();
                 self.snapshot = Some(output.snapshot);
                 self.rows = output.rows;
-                self.status = if self.rows.is_empty() {
-                    "No matching notes. Try another folder, text, or exact tags.".into()
-                } else {
-                    format!("{} notes", self.rows.len())
-                };
-                if let Err(error) = self.publish(scanned, window, cx) {
-                    self.fail(error, window, cx);
+                self.status = if self.rows.len() == 1 { "1 note".into() } else { format!("{} notes", self.rows.len()) };
+                self.publish(cx);
+                // Text typed while the folder was being read searches the new snapshot now.
+                if scanned && !self.panel.read(cx).query(cx).trim().is_empty() {
+                    self.start(false, window, cx);
                 }
             }
-            Err(error) => self.fail(error, window, cx),
+            Err(error) => self.fail(error, cx),
         }
     }
 
-    fn publish(&mut self, scanned: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        let mut context = GpuiContext { window, app: cx };
-        let mut folders = vec!["All folders".into()];
-        folders.extend(self.folders.iter().map(|path| path.display().to_string()));
-        // Search must preserve keyboard navigation, including the All folders selection.
-        if scanned {
-            self.controls.folders.set_rows(&mut context, Rc::new(folders))?;
-        }
-        self.controls.notes.set_rows(&mut context, Rc::new(self.rows.iter().map(|row| row.label.clone()).collect()))?;
-        self.sync(window, cx)
-    }
-
-    fn open_selected(&mut self, cx: &mut Context<Self>) {
-        if self.jobs.active().is_none()
-            && let Some(row) = self.selected.and_then(|index| self.rows.get(index))
-        {
-            cx.emit(LibraryEvent::Open(row.path.clone()));
+    fn open(&self, id: Option<&SharedString>, cx: &mut Context<Self>) {
+        if let Some(path) = id.and_then(|id| self.paths.get(id)).filter(|path| self.rows.iter().any(|row| &row.path == *path)) {
+            cx.emit(LibraryEvent::Open(path.clone()));
         }
     }
 
-    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+    fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.jobs.active().is_none() {
-            return Ok(());
+            return;
         }
         self.jobs.cancel();
         self.worker = None;
         self.ticker = None;
-        self.status = "Cancelled. Refresh to reload the library.".into();
-        self.clear_snapshot(&mut GpuiContext { window, app: cx })?;
-        self.sync(window, cx)
-    }
-
-    fn clear_rows(&mut self, context: &mut GpuiContext<'_>) -> Result<()> {
-        self.rows.clear();
-        self.selected = None;
-        self.controls.notes.set_rows(context, Rc::default())
-    }
-
-    fn clear_snapshot(&mut self, context: &mut GpuiContext<'_>) -> Result<()> {
         self.snapshot = None;
-        self.folder = None;
-        self.folders.clear();
-        self.clear_rows(context)?;
-        self.controls.folders.set_rows(context, Rc::default())
+        self.rows.clear();
+        self.status = "Cancelled. Refresh to read the folder again.".into();
+        self.publish(cx);
     }
 
-    fn fail(&mut self, error: impl std::fmt::Display, window: &mut Window, cx: &mut Context<Self>) {
+    fn fail(&mut self, error: impl std::fmt::Display, cx: &mut Context<Self>) {
         self.jobs.cancel();
+        self.snapshot = None;
+        self.rows.clear();
         self.status = error.to_string();
         cx.emit(LibraryEvent::Error(self.status.clone()));
-        if let Err(error) = self.clear_snapshot(&mut GpuiContext { window, app: cx }).and_then(|()| self.sync(window, cx)) {
-            cx.emit(LibraryEvent::Error(error.to_string()));
-        }
-        cx.notify();
-    }
-
-    fn sync(&self, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        self.controls.sync(self, &mut GpuiContext { window, app: cx })?;
-        cx.notify();
-        Ok(())
+        self.publish(cx);
     }
 }

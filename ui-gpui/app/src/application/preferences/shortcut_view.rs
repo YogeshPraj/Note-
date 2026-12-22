@@ -6,13 +6,14 @@ use super::{
 };
 use gpui_kit::{
     AnyView, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     component::{
-        ActiveTheme as _,
+        ActiveTheme as _, Icon, IconName, Sizable as _,
         button::Button,
         h_flex,
         input::{Input, InputEvent, InputState},
         list::ListItem,
+        scroll::ScrollableElement as _,
     },
     div, uniform_list,
 };
@@ -29,6 +30,7 @@ pub(super) struct ShortcutView {
     filter: Entity<InputState>,
     chord: Entity<InputState>,
     capture: FocusHandle,
+    scroll: UniformListScrollHandle,
     report: Report,
     serial: u64,
     status: String,
@@ -70,6 +72,7 @@ impl ShortcutView {
             filter,
             chord,
             capture: cx.focus_handle(),
+            scroll: UniformListScrollHandle::new(),
             report,
             serial: 0,
             status: String::new(),
@@ -195,6 +198,7 @@ impl Render for ShortcutView {
                 matching.get(range).unwrap_or_default().iter().map(|row| view.command_row(*row, conflicted.contains(&row.id), cx)).collect::<Vec<_>>()
             }),
         )
+        .track_scroll(&self.scroll)
         .size_full();
         div()
             .flex()
@@ -202,8 +206,17 @@ impl Render for ShortcutView {
             .min_w_0()
             .gap_2()
             .child("Filter commands")
-            .child(Input::new(&self.filter).id("shortcut-filter").aria_label("Filter commands"))
-            .child(div().id("shortcut-list").h(gpui_kit::rems(20.)).border_1().border_color(cx.theme().border).child(list))
+            .child(Input::new(&self.filter).prefix(Icon::new(IconName::Search).small()).cleanable(true).id("shortcut-filter").aria_label("Filter commands"))
+            .child(
+                div()
+                    .id("shortcut-list")
+                    .h(gpui_kit::rems(20.))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .relative()
+                    .child(list)
+                    .vertical_scrollbar(&self.scroll),
+            )
             .child(
                 div()
                     .id("shortcut-capture")

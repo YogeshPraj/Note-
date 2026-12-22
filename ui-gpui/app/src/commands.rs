@@ -12,6 +12,12 @@ pub(crate) fn replace_bindings(cx: &mut App, bindings: Vec<KeyBinding>) {
     cx.bind_keys(retained.into_iter().chain(bindings));
 }
 
+/// GPUI reads a numpad digit as the digit, so Ctrl+Num 1 is Ctrl+1: a numpad chord whose digit chord another command
+/// has does not work here.
+pub(crate) fn shadowed(keys: &notepp_core::keymap::KeyMap, chord: shortcuts::Chord) -> bool {
+    (0x60..=0x69).contains(&chord.vk) && keys.command_for(&shortcuts::Chord { vk: chord.vk - 0x30, ..chord }).is_some()
+}
+
 pub(crate) fn kit_chord(chord: shortcuts::Chord) -> String {
     let plain = shortcuts::Chord { ctrl: false, alt: false, shift: false, ..chord };
     let key = shortcuts::format(&plain).to_ascii_lowercase();

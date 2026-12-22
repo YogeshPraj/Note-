@@ -33,9 +33,9 @@ impl Application {
             size: (300, 170),
             ctls: vec![
                 ctl(100, Kind::Label, &prompt, 14, 12, 272, 20),
-                ctl(LINE, Kind::Edit, "", 14, 34, 272, 24),
+                ctl(LINE, Kind::Number(Some(1), i32::try_from(lines).ok()), "", 14, 34, 272, 24),
                 ctl(102, Kind::Label, "Column (optional):", 14, 64, 272, 20),
-                ctl(COLUMN, Kind::Edit, "", 14, 86, 272, 24),
+                ctl(COLUMN, Kind::Number(Some(1), None), "", 14, 86, 272, 24),
             ],
             ok: "Go",
             buttons: None,

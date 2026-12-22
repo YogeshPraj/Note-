@@ -69,7 +69,7 @@ impl Application {
                 Page::Document(doc) => Some(doc.id),
                 Page::Media(media) => Some(media.read(cx).id()),
                 Page::Compare(view) => Some(view.read(cx).id()),
-                _ => None,
+                Page::Preferences(_) => None,
             })
             .collect();
         self.documents.media_flush = None;
@@ -142,7 +142,7 @@ impl Application {
             Page::Document(doc) => doc.id == id,
             Page::Media(media) => media.read(cx).id() == id,
             Page::Compare(view) => view.read(cx).id() == id,
-            _ => false,
+            Page::Preferences(_) => false,
         })
     }
 

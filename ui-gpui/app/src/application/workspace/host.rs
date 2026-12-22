@@ -29,6 +29,8 @@ impl Drop for Load {
 pub(super) enum Targets {
     Paths(Vec<PathBuf>),
     Documents(Vec<u64>),
+    /// The entry ids are command ids.
+    Commands,
 }
 
 pub(super) struct Overlay {
@@ -65,7 +67,8 @@ pub(super) struct State {
     pub(super) functions: Option<(u64, u64, std::rc::Rc<Vec<super::side::SideRow>>)>,
     /// What layout.json holds, or is about to.
     pub(super) saved: Option<Stored>,
-    pub(super) debounce: Option<Task<()>>,
+    /// The pending debounced write and the layout it will write.
+    pub(super) debounce: Option<(Stored, Task<()>)>,
     pub(super) writing: Option<Task<()>>,
     /// Media pages waiting for their latest scene before moving to another window.
     pub(super) moves: HashMap<u64, crate::application::layout::PendingMove>,

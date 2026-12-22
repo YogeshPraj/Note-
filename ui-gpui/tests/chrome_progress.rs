@@ -179,7 +179,7 @@ fn configure_chrome(view: &mut ChromeView, cx: &mut Context<ChromeView>) {
     second.dirty = true;
     second.level = 1;
     second.beside = true;
-    view.set_tabs(vec![tab("First"), second], Some(0), cx).unwrap();
+    view.set_tabs(vec![tab("First"), second, Tab { pinned: true, ..tab("Kept") }], Some(0), cx).unwrap();
     view.set_status("Ready".into(), vec![Segment::button("UTF-8", 91), Segment::text("plain")], cx);
     view.set_header(Some(Header { title: "Pane".into(), current: true, close_label: Some("Dock back".into()), ..Header::default() }), cx);
 }
@@ -203,6 +203,11 @@ fn chrome_routes_real_tab_drag_status_identity_and_header_events(cx: &mut TestAp
         window.pointer_down(first, MouseButton::Right, app);
         window.pointer_up(first, MouseButton::Right, app);
         window.drag(first, second, app);
+        // Middle-click closes like the close button, except on a pinned tab.
+        for at in [first, window.find_by_label("Kept, pinned").bounds().center()] {
+            window.pointer_down(at, MouseButton::Middle, app);
+            window.pointer_up(at, MouseButton::Middle, app);
+        }
         window.click(("status-segment", 0usize), app);
         window.click("focus-pane", app);
         window.click("close-pane", app);
@@ -211,6 +216,7 @@ fn chrome_routes_real_tab_drag_status_identity_and_header_events(cx: &mut TestAp
     for event in [
         ChromeEvent::Tab(TabEvent::New),
         ChromeEvent::Tab(TabEvent::Close(1)),
+        ChromeEvent::Tab(TabEvent::Close(0)),
         ChromeEvent::Tab(TabEvent::Select(1)),
         ChromeEvent::Tab(TabEvent::Move(0, 1)),
         ChromeEvent::Header(HeaderEvent::Focus),
@@ -219,6 +225,7 @@ fn chrome_routes_real_tab_drag_status_identity_and_header_events(cx: &mut TestAp
         assert!(events.contains(&event), "missing {event:?}: {events:?}");
     }
     assert!(events.iter().any(|event| matches!(event, ChromeEvent::Tab(TabEvent::Context(0, _, _)))));
+    assert!(!events.contains(&ChromeEvent::Tab(TabEvent::Close(2))), "a pinned tab stays open");
     assert!(events.iter().any(|event| matches!(event, ChromeEvent::Status(StatusEvent::Clicked(91, x, y)) if *x >= 0 && *y > 0)));
 }
 

@@ -18,6 +18,16 @@ impl Kind {
             Self::Clipboard => "Clipboard History",
         }
     }
+
+    /// What the panel says while it has no rows.
+    pub(crate) fn empty(self) -> &'static str {
+        match self {
+            Self::Documents => "No open documents",
+            Self::Functions => "No functions in this document",
+            Self::Characters => "No characters",
+            Self::Clipboard => "Nothing copied yet",
+        }
+    }
 }
 
 /// One row; `target` is what activating it means for its kind: a page index, a 1-based line or a byte value.

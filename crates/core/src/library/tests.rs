@@ -146,3 +146,14 @@ fn note_limit_reports_overflow_instead_of_truncating_the_library() {
     assert!(error.to_string().contains("overflow.md"));
     assert!(error.to_string().contains("8000"));
 }
+
+#[test]
+fn roots_keep_their_ordinary_drive_spelling() {
+    if cfg!(windows) {
+        assert_eq!(plain(PathBuf::from(r"\\?\C:\notes")), PathBuf::from(r"C:\notes"));
+        assert_eq!(plain(PathBuf::from(r"\\?\UNC\server\share")), PathBuf::from(r"\\?\UNC\server\share"));
+        let long = format!(r"\\?\C:\{}", "a".repeat(300));
+        assert_eq!(plain(PathBuf::from(&long)), PathBuf::from(long));
+    }
+    assert_eq!(plain(PathBuf::from("/home/notes")), PathBuf::from("/home/notes"));
+}

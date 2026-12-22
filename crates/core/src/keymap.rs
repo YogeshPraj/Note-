@@ -121,6 +121,16 @@ impl KeyMap {
         overridden.or_else(|| SPECS.iter().find(|s| !self.overrides.contains_key(&s.id) && shortcuts::parse(s.shortcut).as_ref() == Some(chord)).map(|s| s.id))
     }
 
+    /// Further chords that also run `id`, as its menu shows them ("Ctrl+Z or Alt+Backspace"): none once the user has
+    /// changed its shortcut, and none that another command holds.
+    pub fn alternates(&self, id: usize) -> Vec<Chord> {
+        let Some(spec) = registry::spec(id).filter(|_| !self.overrides.contains_key(&id)) else {
+            return Vec::new();
+        };
+        let main = shortcuts::parse(spec.shortcut);
+        spec.menu_key.split(" or ").filter_map(shortcuts::parse).filter(|chord| Some(*chord) != main && self.command_for(chord).is_none()).collect()
+    }
+
     /// The accepted overrides in the form `settings.shortcuts` stores them.
     pub fn overrides(&self) -> BTreeMap<String, String> {
         self.overrides.iter().map(|(id, (text, _))| (id.to_string(), text.clone())).collect()
@@ -173,6 +183,15 @@ mod tests {
         assert_eq!(k.shown(ID_SAVE), Some("Ctrl+Alt+K"));
         assert_eq!(k.command_for(&chord("Ctrl+Alt+K")), Some(ID_SAVE));
         assert_eq!(k.command_for(&chord("Ctrl+S")), None, "the old chord is free");
+    }
+
+    #[test]
+    fn menu_alternates_run_the_command_until_it_is_overridden_or_the_chord_is_taken() {
+        assert_eq!(map(&[]).alternates(ID_UNDO), vec![chord("Alt+Backspace")]);
+        assert_eq!(map(&[]).alternates(ID_CUT), vec![chord("Shift+Del")]);
+        assert_eq!(map(&[]).alternates(ID_NEXT_TAB), vec![chord("Ctrl+PgDn")]);
+        assert!(map(&[(ID_UNDO, "Ctrl+Alt+K")]).alternates(ID_UNDO).is_empty());
+        assert!(map(&[(ID_SAVE, "Alt+Backspace")]).alternates(ID_UNDO).is_empty());
     }
 
     #[test]

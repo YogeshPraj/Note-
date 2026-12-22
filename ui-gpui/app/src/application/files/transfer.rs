@@ -49,6 +49,7 @@ impl Application {
             self.report("A file operation is already in progress.", cx);
             return;
         }
+        let paths = paths.into_iter().map(notepp_core::library::plain).collect();
         let Some(paths) = self.unopened(paths, window, cx) else {
             return;
         };

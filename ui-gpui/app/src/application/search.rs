@@ -13,10 +13,13 @@ mod chars;
 pub(crate) mod engine;
 pub(crate) mod error;
 mod files;
+mod marks;
 mod ops;
 mod panel;
+mod replace_files;
 pub(crate) mod settings;
 mod state;
+mod tabs;
 mod view;
 
 use crate::application::Application;
@@ -25,7 +28,11 @@ use notepp_core::commands as c;
 use settings::Mode;
 
 pub(crate) use state::SearchState;
-pub(crate) use view::SearchView;
+
+/// "1 match", "2 matches": a count with the word that fits it.
+pub(crate) fn plural(count: usize, one: &str, many: &str) -> String {
+    if count == 1 { format!("1 {one}") } else { format!("{count} {many}") }
+}
 
 /// Longest selection Select and Find will use as a search term.
 const MAX_TOKEN: usize = 4096;

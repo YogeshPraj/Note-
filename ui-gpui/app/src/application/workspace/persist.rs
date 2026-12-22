@@ -117,8 +117,10 @@ impl Application {
     pub(super) fn layout_autosave(&mut self, cx: &mut Context<Self>) {
         let Some(bench) = self.bench(cx) else { return };
         let current = self.capture_layout(cx);
-        let idle = bench.read(cx).state.restored && !bench.read(cx).state.captured(&current);
-        if !idle {
+        let state = &bench.read(cx).state;
+        // A write already waiting for this same layout stands: restarting it on every refresh would never let it run.
+        let pending = state.debounce.as_ref().is_some_and(|(waiting, _)| *waiting == current);
+        if !state.restored || state.captured(&current) || pending {
             return;
         }
         let task = cx.spawn(async move |app, cx| {
@@ -127,7 +129,7 @@ impl Application {
                 eprintln!("Cannot start the layout write: {error}");
             }
         });
-        bench.update(cx, |bench, _| bench.state.debounce = Some(task));
+        bench.update(cx, |bench, _| bench.state.debounce = Some((current, task)));
     }
 
     /// Bring the floating windows' rectangles up to date and capture the whole layout.

@@ -122,7 +122,11 @@ pub struct ChromeView {
     menu_bounds: Vec<std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>>,
     status_focus: Vec<Option<FocusHandle>>,
     scroll: ScrollHandle,
+    /// Hover text for the tab at a strip position; made only when the pointer rests on that tab.
+    tab_preview: Option<TabPreview>,
 }
+
+type TabPreview = std::rc::Rc<dyn Fn(usize, &gpui::App) -> String>;
 
 impl std::fmt::Debug for ChromeView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -165,7 +169,13 @@ impl ChromeView {
             menu_bounds: Vec::new(),
             status_focus: Vec::new(),
             scroll: ScrollHandle::new(),
+            tab_preview: None,
         }
+    }
+
+    /// Hover text for tabs other than the selected one (a preview of their text, as in the wx strip).
+    pub fn set_tab_preview(&mut self, preview: impl Fn(usize, &gpui::App) -> String + 'static) {
+        self.tab_preview = Some(std::rc::Rc::new(preview));
     }
 
     /// # Errors

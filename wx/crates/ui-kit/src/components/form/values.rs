@@ -11,7 +11,7 @@ pub(super) fn collect(kinds: &[(usize, Kind)], form: &Form) -> Values {
     let (mut text, mut checked) = (HashMap::new(), HashMap::new());
     for (id, kind) in kinds {
         match kind {
-            Kind::Edit | Kind::Password | Kind::MultiEdit(_) => {
+            Kind::Edit | Kind::Number(..) | Kind::Password | Kind::MultiEdit(_) => {
                 text.insert(*id, form.text(*id));
             }
             Kind::Check | Kind::Radio(_) => {

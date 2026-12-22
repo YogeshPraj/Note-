@@ -4,7 +4,7 @@ use notepp_core::commands as c;
 use notepp_ui_gpui::contract::chrome::TabEvent;
 
 impl Application {
-    pub(super) fn strip_indices(&self, cx: &Context<Self>) -> Vec<usize> {
+    pub(super) fn strip_indices(&self, cx: &gpui_kit::App) -> Vec<usize> {
         self.pages
             .iter()
             .enumerate()
@@ -65,5 +65,32 @@ impl Application {
             self.report("The requested tab is no longer in this window.", cx);
         }
         target
+    }
+
+    /// The hover text of the tab at strip `position`: its name and folder, then the start of its text (as the wx strip).
+    pub(super) fn tab_preview(&self, position: usize, cx: &gpui_kit::App) -> String {
+        const LINES: usize = 12;
+        const WIDTH: usize = 90;
+        let Some(page) = self.strip_indices(cx).get(position).and_then(|index| self.pages.get(*index)) else { return String::new() };
+        let (title, path, body) = match page {
+            Page::Document(doc) => {
+                let editor = doc.editor.read(cx);
+                let lines = editor.model.lines();
+                let head = lines.get(..lines.len().min(LINES + 1)).unwrap_or_default().join("\n");
+                let title =
+                    doc.path.as_ref().and_then(|path| path.file_name()).map_or_else(|| format!("Untitled {}", doc.id), |name| name.to_string_lossy().into());
+                (title, doc.path.clone(), notepp_core::workspace::preview_lines(&head, LINES, WIDTH))
+            }
+            Page::Media(view) => {
+                let media = view.read(cx);
+                (media.title().to_owned(), media.path().map(std::path::Path::to_path_buf), String::new())
+            }
+            other => (other.title().into(), None, String::new()),
+        };
+        let mut text = title;
+        if let Some(folder) = path.as_deref().and_then(std::path::Path::parent) {
+            text = format!("{text}\n{}", notepp_core::library::plain(folder.to_path_buf()).display());
+        }
+        if body.is_empty() { text } else { format!("{text}\n\n{body}") }
     }
 }

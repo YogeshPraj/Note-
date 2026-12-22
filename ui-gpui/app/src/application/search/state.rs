@@ -11,7 +11,7 @@ pub(super) struct Pending {
 
 #[derive(Debug, Default)]
 pub(crate) struct SearchState {
-    pub(super) view: Option<Entity<SearchView>>,
+    pub(crate) view: Option<Entity<SearchView>>,
     pub(super) pending: Option<Pending>,
     /// Whether the panel is currently hosted above the editor (F7 toggles it).
     pub(super) shown: bool,

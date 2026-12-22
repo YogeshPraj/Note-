@@ -22,6 +22,7 @@ impl ListDelegate for Rows {
         let text = self.rows.get(index.row)?.clone();
         Some(
             ListItem::new(("row", index.row))
+                .text_sm()
                 .selected(self.selected == Some(index))
                 .accessibility_label(text.clone())
                 .child(div().flex_1().min_w_0().truncate().child(text))

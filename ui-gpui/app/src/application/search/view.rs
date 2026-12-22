@@ -6,20 +6,24 @@ use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _,
-        button::{Button, ButtonVariants as _},
-        checkbox::Checkbox,
-        h_flex,
-        input::{Input, InputEvent, InputState},
-        list::ListItem,
+        ActiveTheme as _,
+        input::{InputEvent, InputState},
     },
     div,
 };
 use notepp_core::search::Opts;
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
+
+mod controls;
+mod listing;
 
 struct SearchBindings;
 impl gpui_kit::Global for SearchBindings {}
+
+/// Recent terms kept in each history box, as in Notepad++.
+const HISTORY: usize = 10;
+/// Earlier searches kept under the latest one in the result list.
+const PAST: usize = 10;
 
 /// What the user asked the panel to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,17 +36,41 @@ pub(crate) enum Action {
     FindAll,
     MarkAll,
     ClearMarks,
+    CopyMarked,
     InFiles,
+    ReplaceInFiles,
     Cancel,
     Browse,
     Close,
     Open(usize),
+    /// Open every file in the current result list.
+    OpenAll,
+    /// "Follow current doc." was turned on.
+    Follow,
     /// The Find text changed in Incremental mode.
     Typed,
 }
 
+impl Action {
+    /// Actions that run a search, so their terms go into the history boxes.
+    fn searches(self) -> bool {
+        matches!(
+            self,
+            Self::Next | Self::Previous | Self::Replace | Self::ReplaceAll | Self::Count | Self::FindAll | Self::MarkAll | Self::InFiles | Self::ReplaceInFiles
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SearchEvent(pub Action);
+
+/// An earlier search, shown folded under the latest one.
+#[derive(Debug)]
+pub(crate) struct Past {
+    pub set: ResultSet,
+    pub query: String,
+    pub open: bool,
+}
 
 pub(crate) struct SearchView {
     find: Entity<InputState>,
@@ -54,11 +82,22 @@ pub(crate) struct SearchView {
     advanced: bool,
     /// Bumped whenever the pattern or an option changes, so a result computed for older terms is never applied.
     pub(super) generation: u64,
-    pub(super) status: String,
+    pub(crate) status: String,
     pub(super) results: Option<ResultSet>,
+    /// The Find text of the search that produced `results`.
+    query: String,
+    past: Vec<Past>,
+    /// Folded file groups of the current results.
+    folded: HashSet<String>,
+    /// "Purge for every search" in the result list's menu: off keeps earlier searches.
+    purge_results: bool,
+    pub(super) find_history: Vec<String>,
+    pub(super) replace_history: Vec<String>,
     pub(super) running: bool,
     /// Document and selection an incremental search started from.
     pub(super) start: Option<(u64, Range<usize>)>,
+    /// Holds every control of the panel, so the editor keeps its found text highlighted while one has focus.
+    pub(crate) focus: gpui_kit::FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -79,7 +118,7 @@ impl SearchView {
         let find = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
         let replace = cx.new(|cx| InputState::new(window, cx).placeholder("Replace with"));
         let directory = cx.new(|cx| InputState::new(window, cx).placeholder("Folder"));
-        let filters = cx.new(|cx| InputState::new(window, cx).placeholder("Filters, e.g. *.rs;*.toml"));
+        let filters = cx.new(|cx| InputState::new(window, cx).placeholder("Filters, e.g. *.rs;*.toml;!\\build"));
         filters.update(cx, |input, cx| input.set_value("*.*", window, cx));
         let mut subscriptions = vec![cx.subscribe(&find, |view, _, event, cx| view.find_event(event, cx))];
         for input in [&replace, &directory, &filters] {
@@ -90,6 +129,7 @@ impl SearchView {
             }));
         }
         Self {
+            focus: cx.focus_handle(),
             find,
             replace,
             directory,
@@ -100,6 +140,12 @@ impl SearchView {
             generation: 0,
             status: String::new(),
             results: None,
+            query: String::new(),
+            past: Vec::new(),
+            folded: HashSet::new(),
+            purge_results: false,
+            find_history: Vec::new(),
+            replace_history: Vec::new(),
             running: false,
             start: None,
             _subscriptions: subscriptions,
@@ -114,7 +160,7 @@ impl SearchView {
                     cx.emit(SearchEvent(Action::Typed));
                 }
             }
-            InputEvent::PressEnter { shift, .. } => cx.emit(SearchEvent(self.enter_action(*shift))),
+            InputEvent::PressEnter { shift, .. } => self.act(self.enter_action(*shift), cx),
             _ => {}
         }
     }
@@ -126,6 +172,18 @@ impl SearchView {
             (_, true) => Action::Previous,
             _ => Action::Next,
         }
+    }
+
+    /// Run `action`; a search first puts its terms at the top of the history boxes.
+    fn act(&mut self, action: Action, cx: &mut Context<Self>) {
+        if action.searches() {
+            let (find, replace) = (self.find.read(cx).value().to_string(), self.replace.read(cx).value().to_string());
+            remember(&mut self.find_history, find);
+            if matches!(action, Action::Replace | Action::ReplaceAll | Action::ReplaceInFiles) {
+                remember(&mut self.replace_history, replace);
+            }
+        }
+        cx.emit(SearchEvent(action));
     }
 
     /// The panel's current terms and options.
@@ -147,6 +205,19 @@ impl SearchView {
         self.generation = self.generation.saturating_add(1);
     }
 
+    fn set_replace(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.replace.update(cx, |input, cx| input.set_value(text.to_owned(), window, cx));
+        self.generation = self.generation.saturating_add(1);
+    }
+
+    /// The ↕ button: the Find and Replace texts trade places.
+    fn swap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (find, replace) = (self.find.read(cx).value().to_string(), self.replace.read(cx).value().to_string());
+        self.set_find(&replace, window, cx);
+        self.set_replace(&find, window, cx);
+        cx.notify();
+    }
+
     /// Select and Find: the token becomes the remembered search with plain-text options (only the case choice is kept).
     pub(super) fn set_token(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.flags.opts = self.flags.token(String::new());
@@ -165,16 +236,34 @@ impl SearchView {
         cx.notify();
     }
 
+    /// New results become the current list; the previous one is kept folded below unless results are purged.
+    pub(super) fn set_results(&mut self, set: ResultSet, query: String, cx: &mut Context<Self>) {
+        if let Some(old) = self.results.take()
+            && !self.purge_results
+        {
+            self.past.insert(0, Past { set: old, query: std::mem::take(&mut self.query), open: false });
+            self.past.truncate(PAST);
+        }
+        self.results = Some(set);
+        self.query = query;
+        self.folded.clear();
+        cx.notify();
+    }
+
     pub(super) fn say(&mut self, status: impl Into<String>, cx: &mut Context<Self>) {
         self.status = status.into();
         cx.notify();
     }
 
     fn flag(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        let follow = self.flags.follow;
         change(&mut self.flags);
         self.generation = self.generation.saturating_add(1);
         if self.mode == Mode::Incremental {
             cx.emit(SearchEvent(Action::Typed));
+        }
+        if self.flags.follow && !follow {
+            cx.emit(SearchEvent(Action::Follow));
         }
         cx.notify();
     }
@@ -187,14 +276,38 @@ impl SearchView {
     }
 }
 
-/// A checkbox: element id, label, state and the setting it changes.
-type Toggle = (&'static str, &'static str, bool, fn(&mut Settings, bool));
+/// Put `term` first in `history`, without repeats; empty terms are not kept.
+fn remember(history: &mut Vec<String>, term: String) {
+    if term.is_empty() {
+        return;
+    }
+    history.retain(|old| *old != term);
+    history.insert(0, term);
+    history.truncate(HISTORY);
+}
 
 impl Render for SearchView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let spacing = notepp_ui_gpui::contract::theme::Theme::default().spacing;
-        let mut panel = div()
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .px(notepp_ui_gpui::theme::length(spacing.lg))
+            .py(notepp_ui_gpui::theme::length(spacing.md))
+            .gap(notepp_ui_gpui::theme::length(spacing.md))
+            .child(self.mode_row(cx))
+            .child(self.input_rows(cx))
+            .child(self.option_rows(cx));
+        if !self.status.is_empty() {
+            content = content.child(
+                div().id("search-status").flex_shrink_0().role(gpui_kit::Role::Status).text_color(cx.theme().muted_foreground).child(self.status.clone()),
+            );
+        }
+        // The scrolling part is a child: Kit moves a scrollable's own id, border and role into its content.
+        div()
             .id("search-panel")
+            .track_focus(&self.focus)
             .test_support()
             .key_context("NoteppSearch")
             .role(gpui_kit::Role::Group)
@@ -205,160 +318,27 @@ impl Render for SearchView {
             .min_w_0()
             .max_h(window.viewport_size().height * 0.5)
             .flex_shrink_0()
-            .overflow_y_scroll()
-            .px(notepp_ui_gpui::theme::length(spacing.lg))
-            .py(notepp_ui_gpui::theme::length(spacing.md))
-            .gap(notepp_ui_gpui::theme::length(spacing.md))
-            .border_b_1()
+            .border_t_1()
             .border_color(cx.theme().border)
             .text_sm()
             .bg(cx.theme().background)
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| Self::key_down(event, cx)))
-            .child(self.mode_row(cx))
-            .child(self.input_rows(cx))
-            .child(self.option_rows(cx));
-        if !self.status.is_empty() {
-            panel = panel.child(
-                div().id("search-status").flex_shrink_0().role(gpui_kit::Role::Status).text_color(cx.theme().muted_foreground).child(self.status.clone()),
-            );
-        }
-        if let Some(list) = self.result_list(cx) {
-            panel = panel.child(list);
-        }
-        panel
+            .child(gpui_kit::component::scroll::ScrollableElement::overflow_y_scrollbar(content.children(self.result_list(cx))))
     }
 }
 
-impl SearchView {
-    fn mode_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let modes = Mode::ALL.into_iter().map(|mode| {
-            Button::new(("search-mode", mode as usize))
-                .ghost()
-                .small()
-                .selected(mode == self.mode)
-                .label(mode.label())
-                .on_click(cx.listener(move |view, _, window, cx| view.set_mode(mode, window, cx)))
-        });
-        let close = Button::new("search-close")
-            .ghost()
-            .small()
-            .icon(IconName::Close)
-            .accessibility_label("Close")
-            .tooltip("Close (Esc)")
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent(Action::Close))));
-        h_flex().flex_shrink_0().gap_2().child(h_flex().flex_1().min_w_0().flex_wrap().gap_1().children(modes)).child(close)
-    }
-
-    fn input_rows(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let wide = |input: &Entity<InputState>, id: &'static str, name: &'static str| {
-            div().flex_basis(gpui_kit::px(240.)).flex_grow_1().min_w_0().max_w_full().child(Input::new(input).id(id).aria_label(name).w_full())
-        };
-        let mut rows = h_flex().flex_wrap().flex_shrink_0().gap_2().child(wide(&self.find, "search-find", "Find"));
-        if self.mode == Mode::Replace {
-            rows = rows.child(wide(&self.replace, "search-replace", "Replace with"));
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn history_keeps_the_newest_term_first_without_repeats() {
+        let mut history = Vec::new();
+        for term in ["a", "b", "a", ""] {
+            super::remember(&mut history, term.into());
         }
-        let fields = div().flex().flex_col().flex_shrink_0().gap_2().child(rows.child(self.action_row(cx)));
-        if self.mode == Mode::InFiles {
-            fields.child(h_flex().flex_wrap().gap_2().child(wide(&self.directory, "search-directory", "Folder")).child(wide(
-                &self.filters,
-                "search-filters",
-                "Filters",
-            )))
-        } else {
-            fields
+        assert_eq!(history, ["a", "b"]);
+        for n in 0..20 {
+            super::remember(&mut history, n.to_string());
         }
-    }
-
-    fn option_rows(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (opts, flags) = (&self.flags.opts, &self.flags);
-        let boxes: [Toggle; 4] = [
-            ("opt-case", "Match case", opts.match_case, |s, v| s.opts.match_case = v),
-            ("opt-word", "Whole word", opts.whole_word, |s, v| s.opts.whole_word = v),
-            ("opt-regex", "Regular expression", opts.regex, |s, v| s.opts.regex = v),
-            ("opt-wrap", "Wrap around", opts.wrap, |s, v| s.opts.wrap = v),
-        ];
-        let mut row = h_flex().flex_shrink_0().gap_3().flex_wrap().children(boxes.into_iter().map(|(id, label, checked, set)| {
-            Checkbox::new(id).label(label).checked(checked).on_click(cx.listener(move |view, value: &bool, _, cx| view.flag(|s| set(s, *value), cx)))
-        }));
-        if self.mode == Mode::InFiles {
-            let files: [Toggle; 2] = [
-                ("opt-recursive", "In subfolders", flags.recursive, |s, v| s.recursive = v),
-                ("opt-hidden", "Hidden files", flags.hidden, |s, v| s.hidden = v),
-            ];
-            row = row.children(files.into_iter().map(|(id, label, checked, set)| {
-                Checkbox::new(id).label(label).checked(checked).on_click(cx.listener(move |view, value: &bool, _, cx| view.flag(|s| set(s, *value), cx)))
-            }));
-        }
-        let active = [opts.dot_all, opts.extended, flags.backward, opts.in_selection].into_iter().filter(|enabled| *enabled).count();
-        let label = if active == 0 { "Advanced options".into() } else { format!("Advanced options ({active} active)") };
-        let row =
-            row.child(Button::new("search-advanced").ghost().small().label(label).aria_expanded(self.advanced).on_click(cx.listener(|view, _, _, cx| {
-                view.advanced = !view.advanced;
-                cx.notify();
-            })));
-        div().flex().flex_col().flex_shrink_0().gap_2().child(row).children(self.advanced.then(|| self.advanced_options(cx)))
-    }
-
-    fn advanced_options(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let opts = &self.flags.opts;
-        let boxes: [Toggle; 4] = [
-            ("opt-dot", ". matches newline", opts.dot_all, |s, v| s.opts.dot_all = v),
-            ("opt-ext", "Extended (\\n, \\t, \\0)", opts.extended, |s, v| s.opts.extended = v),
-            ("opt-back", "Backward", self.flags.backward, |s, v| s.backward = v),
-            ("opt-sel", "In selection", opts.in_selection, |s, v| s.opts.in_selection = v),
-        ];
-        h_flex().flex_wrap().gap_3().children(boxes.into_iter().map(|(id, label, checked, set)| {
-            Checkbox::new(id).label(label).checked(checked).on_click(cx.listener(move |view, value: &bool, _, cx| view.flag(|s| set(s, *value), cx)))
-        }))
-    }
-
-    fn action_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let actions: &[(&'static str, Action)] = match self.mode {
-            Mode::Find | Mode::Incremental => {
-                &[("Next", Action::Next), ("Previous", Action::Previous), ("Count", Action::Count), ("Find All", Action::FindAll)]
-            }
-            Mode::Replace => &[
-                ("Next", Action::Next),
-                ("Previous", Action::Previous),
-                ("Replace", Action::Replace),
-                ("Replace All", Action::ReplaceAll),
-                ("Count", Action::Count),
-            ],
-            Mode::InFiles => &[("Find in Files", Action::InFiles), ("Browse...", Action::Browse)],
-            Mode::Mark => &[("Mark All", Action::MarkAll), ("Clear Marks", Action::ClearMarks), ("Count", Action::Count)],
-        };
-        let running = self.running;
-        let mut row = h_flex().min_w_0().max_w_full().flex_wrap().gap_2().children(actions.iter().enumerate().map(|(index, (label, action))| {
-            let action = *action;
-            let busy = running && action != Action::Browse;
-            let button = Button::new(("search-action", index)).label(*label).disabled(busy);
-            let button = if action == self.enter_action(false) { button.primary() } else { button };
-            button.on_click(cx.listener(move |_, _, _, cx| cx.emit(SearchEvent(action))))
-        }));
-        if running {
-            row = row.child(Button::new("search-cancel").label("Cancel").on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent(Action::Cancel)))));
-        }
-        row
-    }
-
-    fn result_list(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let results = self.results.as_ref()?;
-        let rows = results.entries.iter().enumerate().map(|(index, entry)| {
-            let label = entry.label();
-            ListItem::new(("search-result", index))
-                .selected(results.cursor == Some(index))
-                .accessibility_label(label.clone())
-                .child(div().flex_1().min_w_0().truncate().child(label))
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(SearchEvent(Action::Open(index)))))
-        });
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_shrink_0()
-                .gap_1()
-                .child(results.summary.clone())
-                .child(div().id("search-results").max_h(gpui_kit::px(220.0)).overflow_y_scroll().children(rows)),
-        )
+        assert_eq!(history.len(), super::HISTORY);
     }
 }

@@ -36,7 +36,7 @@ which was not kept in the repository; its outcome is `docs/architecture.md`.)
 - Media close and migration require the latest retained scene before dropping a host. A stale committed save cannot mark newer edits clean; a refused float release retains its owner/model and prevents final main-window removal.
 - MCP Mermaid capture uses the retained renderer with source/revision binding, protected-content consent and exact-once completion through asynchronous full PNG validation. Hidden capture never mutates the document or its undo history.
 - Personal Library belongs to the main-branch worktree, per the owner's correction. Its headless service uses existing dependencies, fresh read-only snapshots, exact native paths and explicit errors; it does not import Kimün's case-folded paths or write/index error behavior. Frontmatter parsing and library-owned writes remain outside this slice.
-- Personal Library uses a genuine singleton native tab, kit controls and one owned cancellable worker. Notes open in normal editor tabs; the root alone is remembered in preferences. The ephemeral browser is excluded from recovery/save/dock/float/agent scene handling. Refresh is explicit and clears old results before scanning, avoiding stale-success ambiguity without a persistent index or extra dependencies.
+- (Superseded by the side panel below.) Personal Library used a singleton native tab, kit controls and one owned cancellable worker. Notes open in normal editor tabs; the root alone is remembered in preferences. The ephemeral browser is excluded from recovery/save/dock/float/agent scene handling. Refresh is explicit and clears old results before scanning, avoiding stale-success ambiguity without a persistent index or extra dependencies.
 - Markdown Export/Copy dropdowns live on the native formatting toolbar, reusing registry commands and themed popup menus. The preview page retains capture/progress/cancellation but no longer owns duplicate action menus or their command bridge.
 - Markdown preview export uses `preview_export` in the app and a separate `assets/preview-export` npm manifest, rather than adding packages to the legacy shell. PDF now uses the embedded web view instead of a separate headless browser.
 - PDF export bridges wxWidgets' asynchronous `PrintToPDF` and PDF-saved event rather than duplicating WebView2 COM interfaces. A frozen print-only DOM avoids screen-sized table wrappers; completion retains temporary files after cancellation until native printing stops.
@@ -200,3 +200,85 @@ Open, Save, Choose Folder, color and font requests open the operating system's o
 - The question before closing unsaved work names the file and offers Save, Don't Save and Cancel. It stays the system's message box, which Windows draws light in dark mode too.
 - On Windows the title bar follows Note++'s light or dark mode, not the system's.
 - A finished background job clears its own status message; a message it reported stays.
+
+## Controls in the GPUI app come from GPUI Kit
+
+- Every number is Kit's stepper (`Control::Number` in Preferences, `Kind::Number(min, max)` in dialogs): buttons, Up/Down, limits, no letters. Find Characters keeps text boxes because it also takes hex.
+- Preferences toggles are Kit switches; dialogs keep checkboxes, since those only act on OK.
+- Password fields have Kit's eye button, so the separate "Show password" boxes are gone.
+- The editor font is chosen only in the system's font picker; the box for typing a font name is gone.
+- Lists, search results and long dialogs show Kit's scrollbar. Kit moves a scrollable's id, border and role into its content, so the scrolling part is a child of the framed box.
+- Folder tree and side panel rows are Kit list rows with folder, file and arrow icons.
+
+## Notepad++ shortcuts
+
+- Defaults follow Notepad++'s own table (`Parameters.cpp`). Ctrl+P prints; Quick Open moved to Ctrl+Alt+P. Ctrl+Shift+R and Ctrl+Shift+P stay Block Uncomment and Command Palette until macros exist.
+- Alt+1 to 8 and Alt+Shift+1 to 8 fold and unfold a level, Ctrl+Num 1 to 9 go to a tab, Ctrl+1 to 5 and Ctrl+Shift+1 to 5 jump to the next or previous style.
+- A menu's second keys work too ("Ctrl+Z or Alt+Backspace": Alt+Backspace, Ctrl+Shift+Z, Shift+Del, Ctrl+Ins, Shift+Ins, Ctrl+PgDn, Ctrl+PgUp), until the user changes that command's shortcut.
+- GPUI reads a numpad digit as the digit, so in the GPUI app Ctrl+Num 1 to 5 are Ctrl+1 to 5 (style jumps), and only Ctrl+Num 6 to 9 go to a tab. The wx app tells them apart.
+- Zoom is shared by every document, as Notepad++'s view zoom is, and new documents open at it; it is kept with the settings (`zoom`) across restarts. Ctrl+wheel takes one step a notch, using Windows' lines-per-notch setting.
+- In the GPUI editor: Ctrl+wheel zooms, Ctrl+click adds a caret, Ctrl+Up/Down scroll a line, Ctrl+Shift+Backspace/Delete delete to the line start/end, Alt+Home/End go to the line start/end, Alt+Shift+Up/Down add a caret above/below.
+- Left out: paragraph moves (Ctrl+[ and Ctrl+] stay Kit's outdent and indent), word-part moves (Ctrl+/ and Ctrl+\), call-tip paging (Alt+Up/Down), F1 and F5.
+
+## Personal Library is a side panel built on a shared tree component
+
+- The owner chose a side panel over a three-pane notes app or a card grid, and asked to reuse open source before
+  writing UI. No GPUI notes sidebar is reusable: Quiet.md (MIT) is a whole app whose sidebar is tied into its own
+  session and design layers, Plinth is GPL-3.0, and gpui-notes has no license. GPUI Kit's tree is used instead.
+- `notepp_ui_gpui::tree_panel::TreePanel` wraps Kit's tree with a header of icon actions, an optional search box, a
+  status line and an empty state with one offered action. The folder tree and the Library both use it. It keeps the
+  selected row across updates by id; ids come from exact paths (Debug formatting), so no two paths share one.
+- The panel binds Enter to Kit's Confirm under its own context; Kit opens folders and the panel opens items. Home/End
+  in the folder tree, which the old hand-drawn rows had, are not in Kit's tree and were dropped.
+- The Library's separate tags field and folder list were replaced by one search box (`#word` is an exact tag) and the
+  tree itself. Search runs as you type against the scanned snapshot; text typed during a scan searches when it lands.
+- Not done: a draggable panel width (the 260-pixel column stays fixed) and a rendered preview of the selected note.
+
+## Review fixes while the owner was away (2026-12-22)
+
+- The Find panel moved out of the editor into the workbench, docked at the bottom under the tabs (owner's request).
+  A "Current tab" box, on by default, switches Find/Count/Find All/Mark/Replace All to every open document tab.
+  All tabs are searched in one worker job; results are applied only if every touched tab is unchanged.
+- Found text stays highlighted while the Find panel has focus (Kit's `set_selection_focus`).
+- The command palette is an overlay like Quick Open instead of a tab, with shortcuts right-aligned in quick-pick rows.
+- Library roots keep their plain drive spelling (no `\\?\` prefix) in titles and sessions.
+- Restoring sessions merged from crashed instances drops clean duplicate tabs of one file; edited copies stay.
+- View > Markdown Toolbar and Personal Library show checkmarks; the folder tree's root row shows the folder name.
+- Not done: Text Direction RTL/LTR (Kit has only a window-wide layout direction).
+
+## Notepad++ Find dialog parity (2026-12-22)
+
+- History uses a Kit drop-down button next to each Kit input, not Kit's Combobox: the combobox is a pick list, and the
+  Find box must stay a free text input with Enter and incremental typing.
+- Replace in Files never writes a file that changed since the search or that would not re-encode byte for byte, and
+  replaces in the tab (unsaved, undoable) for files already open. It refuses to start when the search hit its limits.
+  Files still respect the 8 MiB / 64 KiB-line checkpoint limits; a file that would exceed them is skipped and named.
+- Mark defaults follow Notepad++: "Purge for each search" and "Bookmark line" start off.
+- Menu commands now see a mouse selection: `sync_surface` also pulls the surface's selection, which sends no event.
+  Before, Find, Select and Find and other menu commands acted on the last keyboard or command selection.
+- Not done: Notepad++'s dialog transparency (the panel is docked) and Find in Projects (no project panels).
+
+## Tab strip parity with the wx app (2026-12-22)
+
+- Pin, colour, dock, undock, the close variants, compare and reveal already worked from the tab menu; the gaps were
+  in the strip itself. A pinned tab shows Lucide's pin icon instead of the word "Pinned". The tab colour is a round
+  swatch before the name, because Kit tabs set their own borders and the old top border never showed. Middle-click
+  closes an unpinned tab, as in wx.
+- Opened paths and window titles drop Windows' `\\?\` prefix (core `library::plain`), so a tab restored from an older
+  session no longer shows it.
+- Hovering a tab that is not selected shows its name, folder and first 12 lines (wx's preview). The chrome asks for the
+  text only when the tooltip opens, so large documents cost nothing until hovered.
+- Layout saves were debounced by restarting the timer on every refresh, so a docked or floating tab could go unsaved
+  until a clean exit. A pending write for the same layout now stands. After a crash the recovered tabs get new
+  identities, so a slot also keeps its path when that file is open only once; copies of one file still match by
+  identity alone.
+- Find All lists a line with several hits once (Notepad++), while the counts stay per hit.
+- Kit's context menus may draw past the window; GPUI Fast keeps them on the visible screen, so they are not cut off.
+
+## MCP tools after the tab and path changes (2026-12-22)
+
+- Tabs keep the plain drive path from creation (`new_document`), also when restored from a session saved with a
+  `\\?\` path, so `list_tabs` and `open_file` agree with the window title and an agent's path finds the open tab.
+- `list_tabs` gives a readable text tab's `language`, as the wx app does.
+- Pin, colour, dock and the Find panel options stay user-side: agents reach them only through `run_command`, under the
+  same command policy as the wx app.

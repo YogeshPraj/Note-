@@ -32,8 +32,15 @@ impl Stamp {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Origin {
-    Document { id: u64, revision: u64 },
-    Files { root: PathBuf },
+    Document {
+        id: u64,
+        revision: u64,
+    },
+    Files {
+        root: PathBuf,
+    },
+    /// Every open tab: each searched document and the revision it had.
+    Tabs(Vec<(u64, u64)>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,12 +53,14 @@ pub(crate) struct Entry {
     /// The matched text, or `None` when too long to verify (the whole line is selected instead).
     pub matched: Option<String>,
     pub stamp: Option<Stamp>,
+    /// The document tab the entry is in, for a search of every open tab.
+    pub doc: Option<u64>,
 }
 
 impl Entry {
     pub(crate) fn new(hit: Hit, text: &str, stamp: Option<Stamp>) -> Self {
         let matched = text.get(hit.start..hit.end).filter(|matched| matched.len() <= MATCH_CAP).map(str::to_owned);
-        Self { path: hit.path, line: hit.line, range: hit.start..hit.end, preview: hit.text, matched, stamp }
+        Self { path: hit.path, line: hit.line, range: hit.start..hit.end, preview: hit.text, matched, stamp, doc: None }
     }
 
     pub(crate) fn label(&self) -> String {
@@ -102,6 +111,10 @@ impl ResultSet {
                     Ok(_) => Err(SearchError::Stale("The file")),
                     Err(error) => Err(SearchError::Io(path.to_path_buf(), error)),
                 }
+            }
+            Origin::Tabs(searched) => {
+                let at = entry.doc.and_then(|doc| searched.iter().find(|(id, _)| *id == doc)).map(|(_, revision)| *revision);
+                if at.is_some() && at == revision { Ok(entry) } else { Err(SearchError::Stale("The document")) }
             }
             Origin::Document { .. } => Ok(entry),
         }

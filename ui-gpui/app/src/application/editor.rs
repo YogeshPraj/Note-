@@ -34,8 +34,9 @@ struct ColumnTarget {
 impl Application {
     pub(super) fn bind_editor_events(&mut self, editor: &gpui_kit::Entity<crate::rust_editor::Editor>, window: &mut Window, cx: &mut Context<Self>) {
         let source = editor.entity_id();
-        let subscription = cx.subscribe_in(editor, window, move |app, _, event, window, cx| match event {
+        let subscription = cx.subscribe_in(editor, window, move |app, editor, event, window, cx| match event {
             EditorEvent::Changed { content } => {
+                app.share_zoom(editor.read(cx).zoom(), cx);
                 app.recovery.changed |= content;
                 app.preview.changed |= content;
                 app.sync(cx);
@@ -53,6 +54,20 @@ impl Application {
             }
         });
         self.editor_subscriptions.insert(source, subscription);
+    }
+
+    /// One document's zoom changed: every document follows, as in Notepad++, and it is kept with the settings.
+    fn share_zoom(&mut self, zoom: i32, cx: &mut Context<Self>) {
+        if zoom == self.settings.zoom {
+            return;
+        }
+        self.settings.zoom = zoom;
+        self.recovery.changed = true;
+        for page in &self.pages {
+            if let super::Page::Document(doc) = page {
+                doc.editor.update(cx, |editor, cx| editor.set_zoom(zoom, cx));
+            }
+        }
     }
 
     fn activate_editor_source(&mut self, source: gpui_kit::EntityId, cx: &mut Context<Self>) -> bool {
@@ -172,11 +187,11 @@ fn column_spec() -> Spec<'static> {
             ctl(TEXT, Kind::Edit, "", 16, 44, 400, 28),
             ctl(NUMBER_MODE, Kind::Radio(false), "Numbers to insert", 16, 84, 180, 24),
             ctl(20, Kind::Label, "Initial number", 16, 116, 120, 24),
-            ctl(INITIAL, Kind::Edit, "1", 144, 116, 120, 28),
+            ctl(INITIAL, Kind::Number(None, None), "1", 144, 116, 120, 28),
             ctl(21, Kind::Label, "Increment", 16, 152, 120, 24),
-            ctl(STEP, Kind::Edit, "1", 144, 152, 120, 28),
+            ctl(STEP, Kind::Number(None, None), "1", 144, 152, 120, 28),
             ctl(22, Kind::Label, "Repeat each number", 16, 188, 120, 24),
-            ctl(REPEAT, Kind::Edit, "1", 144, 188, 120, 28),
+            ctl(REPEAT, Kind::Number(Some(0), None), "1", 144, 188, 120, 28),
             ctl(DECIMAL, Kind::Radio(true), "Decimal", 16, 228, 90, 24),
             ctl(HEX, Kind::Radio(false), "Hex", 112, 228, 70, 24),
             ctl(OCTAL, Kind::Radio(false), "Octal", 188, 228, 70, 24),

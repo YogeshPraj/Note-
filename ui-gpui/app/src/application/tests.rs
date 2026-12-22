@@ -362,3 +362,39 @@ fn preview_node_navigation_rejects_completions_after_switching_documents(cx: &mu
 }
 mod chrome;
 mod preview_actions;
+mod search_features;
+mod search_tabs;
+
+#[gpui_kit::test]
+fn notepad_plus_plus_second_keys_and_numbered_shortcuts_are_bound(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let (window, app) = open(cx, &profile);
+    let text = |cx: &mut TestAppContext| ui(cx, window, |_, cx| app.read(cx).document().unwrap().editor.read(cx).model.text());
+    ui(cx, window, |window, cx| {
+        window.render_frame(cx);
+        window.input("typed", cx);
+    });
+    ui(cx, window, |window, cx| window.press("alt-backspace", cx));
+    assert_eq!(text(cx), "", "Alt+Backspace undoes");
+    ui(cx, window, |window, cx| window.press("ctrl-shift-z", cx));
+    assert_eq!(text(cx), "typed", "Ctrl+Shift+Z redoes");
+    ui(cx, window, |window, cx| app.update(cx, |app, cx| app.command(c::ID_ZOOMIN, window, cx)));
+    cx.run_until_parked();
+    ui(cx, window, |window, cx| window.press("ctrl-n", cx));
+    cx.run_until_parked();
+    assert_eq!(ui(cx, window, |_, cx| app.read(cx).document().unwrap().editor.read(cx).zoom()), 1, "a new document opens at the current zoom");
+    ui(cx, window, |_, cx| super::preferences::save(&profile.0, &app.read(cx).configuration()).unwrap());
+    let (_, again) = open(cx, &profile);
+    assert_eq!(cx.update(|cx| again.read(cx).document().unwrap().editor.read(cx).zoom()), 1, "the zoom is kept after a restart");
+    ui(cx, window, |window, cx| window.press("ctrl-pagedown", cx));
+    cx.run_until_parked();
+    assert_eq!(ui(cx, window, |_, cx| app.read(cx).active), 0, "Ctrl+PgDn wraps to the first tab");
+    let keys = |cx: &mut TestAppContext, id: usize| {
+        cx.update(|cx| {
+            cx.key_bindings().borrow().bindings_for_action(&crate::commands::CoreCommand(id)).map(|b| format!("{:?}", b.keystrokes())).collect::<Vec<_>>()
+        })
+    };
+    assert!(keys(cx, c::ID_PRINT).iter().any(|k| k.contains("\"p\"")), "Ctrl+P prints");
+    assert!(keys(cx, c::ID_TAB_BASE).is_empty(), "Ctrl+Num 1 reads as Ctrl+1, which jumps to the first style");
+    assert!(!keys(cx, c::ID_TAB_BASE + 5).is_empty() && !keys(cx, c::ID_JUMP_DOWN_BASE).is_empty() && !keys(cx, c::ID_FOLD_LEVEL_BASE).is_empty());
+}

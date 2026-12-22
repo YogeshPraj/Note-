@@ -26,12 +26,26 @@ pub fn glob_match(pattern: &str, name: &str) -> bool {
     go(&p, &n)
 }
 
-/// Does `name` pass a filter list like `*.rs;*.toml;!*.min.js`?
+fn filter_parts(filters: &str) -> impl Iterator<Item = &str> {
+    filters.split([';', ',', ' ']).map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// A folder exclusion `!\name` (or `!/name`, wildcards allowed): the part after the slash.
+fn folder_exclusion(part: &str) -> Option<&str> {
+    part.strip_prefix("!\\").or_else(|| part.strip_prefix("!/"))
+}
+
+/// Does `name` pass a filter list like `*.rs;*.toml;!*.min.js`? Folder exclusions (`!\build`) do not apply to files.
 pub fn passes_filter(filters: &str, name: &str) -> bool {
-    let parts: Vec<&str> = filters.split([';', ',', ' ']).map(str::trim).filter(|s| !s.is_empty()).collect();
+    let parts: Vec<&str> = filter_parts(filters).filter(|p| folder_exclusion(p).is_none()).collect();
     let includes: Vec<&&str> = parts.iter().filter(|p| !p.starts_with('!')).collect();
     let excluded = parts.iter().filter_map(|p| p.strip_prefix('!')).any(|p| glob_match(p, name));
     !excluded && (includes.is_empty() || includes.iter().any(|p| glob_match(p, name)))
+}
+
+/// Is the folder `name` left out by a `!\name` part of `filters`, as in Notepad++'s Find in Files?
+pub fn excludes_folder(filters: &str, name: &str) -> bool {
+    filter_parts(filters).filter_map(folder_exclusion).any(|pattern| glob_match(pattern, name))
 }
 
 const SKIP_DIRS: [&str; 5] = ["node_modules", "target", ".git", ".svn", ".hg"];
@@ -88,7 +102,7 @@ pub fn find_in_files_with(dir: &Path, filters: &str, o: &Opts, progress: &Search
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_dir() {
-                if !SKIP_DIRS.contains(&name.as_str()) {
+                if !SKIP_DIRS.contains(&name.as_str()) && !excludes_folder(filters, &name) {
                     stack.push(e.path());
                 }
             } else if passes_filter(filters, &name) {
@@ -141,6 +155,10 @@ mod tests {
         assert!(!passes_filter("*.rs;*.toml", "a.js"));
         assert!(!passes_filter("*.js;!*.min.js", "a.min.js"));
         assert!(passes_filter("", "anything"));
+        assert!(excludes_folder("*.rs;!\\build;!/gen*", "Build"));
+        assert!(excludes_folder("!/gen*", "generated"));
+        assert!(!excludes_folder("*.rs;!*.min.js", "build"));
+        assert!(passes_filter("*.rs;!\\build", "main.rs"), "a folder exclusion is not a file filter");
     }
 
     #[test]

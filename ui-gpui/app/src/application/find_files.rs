@@ -84,7 +84,9 @@ impl Outcome {
 
     pub(crate) fn summary(&self) -> String {
         let files = self.entries.iter().filter_map(|entry| entry.path.as_ref()).collect::<std::collections::HashSet<_>>().len();
-        let mut text = format!("{} hits in {files} files; {} files searched", self.entries.len(), self.searched);
+        let plural = super::search::plural;
+        let mut text =
+            format!("{} in {}; {} searched", plural(self.entries.len(), "hit", "hits"), plural(files, "file", "files"), plural(self.searched, "file", "files"));
         if self.skipped_total > 0 {
             let first = self.skipped.first().map_or_else(String::new, |skip| format!(" (first: {} {})", skip.path.display(), reason_text(&skip.reason)));
             let _ = write!(text, ", {} skipped{first}", self.skipped_total);
@@ -185,7 +187,7 @@ fn visit(
             outcome.skip(path, SkipReason::Symlink);
         }
     } else if kind.is_dir() {
-        if query.recursive && !SKIP_DIRS.contains(&name.as_str()) {
+        if query.recursive && !SKIP_DIRS.contains(&name.as_str()) && !search::excludes_folder(&query.filters, &name) {
             folders.push(path);
         }
     } else if search::passes_filter(&query.filters, &name) {

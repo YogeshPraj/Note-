@@ -1,11 +1,11 @@
 use super::{Form, Kind, Spec, Status, Values, fields::Field};
-use gpui::component::input::{InputEvent, InputState, TextareaState};
+use gpui::component::input::{InputEvent, InputState, NumberStep, TextareaState};
 use gpui::{AppContext, Context, Window};
 use std::collections::HashMap;
 
 fn accessible_name(form: &Form, ctl: &super::Ctl) -> String {
     match ctl.kind {
-        Kind::Edit | Kind::Password | Kind::MultiEdit(_) => form
+        Kind::Edit | Kind::Number(..) | Kind::Password | Kind::MultiEdit(_) => form
             .controls
             .iter()
             .rev()
@@ -57,9 +57,14 @@ impl Form {
     fn mount_text(&mut self, field: &mut Field, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let id = field.ctl.id;
         match field.ctl.kind {
-            Kind::Edit | Kind::Password => {
+            Kind::Edit | Kind::Number(..) | Kind::Password => {
                 let state = cx.new(|cx| {
                     let mut state = InputState::new(window, cx).masked(field.ctl.kind == Kind::Password);
+                    if let Kind::Number(min, max) = field.ctl.kind {
+                        state.set_step(NumberStep::from(1.0), window, cx);
+                        state.set_min(min.map(f64::from), window, cx);
+                        state.set_max(max.map(f64::from), window, cx);
+                    }
                     state.set_value(text.to_owned(), window, cx);
                     state
                 });

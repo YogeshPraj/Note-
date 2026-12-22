@@ -36,6 +36,11 @@ fn title_of(doc: &Document) -> String {
     doc.path.as_ref().and_then(|path| path.file_name()).map_or_else(|| "Untitled".to_string(), |name| name.to_string_lossy().into_owned())
 }
 
+/// A path as the tab shows it: without Windows' `\\?\` prefix.
+fn shown(path: Option<&Path>) -> Option<String> {
+    path.map(|path| notepp_core::library::plain(path.to_path_buf()).display().to_string())
+}
+
 impl Application {
     pub(in crate::application::services) fn tab_title(&self, index: usize) -> Option<String> {
         match self.pages.get(index) {
@@ -88,20 +93,20 @@ impl Application {
             .enumerate()
             .filter_map(|(index, page)| match page {
                 Page::Document(doc) => {
-                    let model = &doc.editor.read(cx).model;
-                    let lines = (!doc.meta.protected).then(|| model.lines().len());
-                    let path = doc.path.as_ref().map(|path| path.display().to_string());
+                    let editor = doc.editor.read(cx);
+                    let lines = (!doc.meta.protected).then(|| editor.model.lines().len());
+                    // As the wx app: the language only for a readable text tab.
+                    let language = (!doc.meta.protected).then(|| editor.language_label());
                     Some(json!({
-                        "id": doc.id, "title": title_of(doc), "path": path, "kind": "text", "modified": model.is_dirty(),
-                        "active": index == self.active, "encrypted": doc.meta.protected, "lines": lines,
+                        "id": doc.id, "title": title_of(doc), "path": shown(doc.path.as_deref()), "kind": "text", "modified": editor.model.is_dirty(),
+                        "active": index == self.active, "encrypted": doc.meta.protected, "lines": lines, "language": language,
                     }))
                 }
                 Page::Media(media) => {
                     let media = media.read(cx);
                     let kind = if media.kind() == Kind::Whiteboard { "whiteboard" } else { "picture" };
-                    let path = media.path().map(|path| path.display().to_string());
                     Some(json!({
-                        "id": media.id(), "title": media.title(), "path": path, "kind": kind, "modified": media.dirty(),
+                        "id": media.id(), "title": media.title(), "path": shown(media.path()), "kind": kind, "modified": media.dirty(),
                         "active": index == self.active, "encrypted": media.protected(),
                     }))
                 }
@@ -112,7 +117,7 @@ impl Application {
                         "active": index == self.active, "encrypted": false,
                     }))
                 }
-                _ => None,
+                Page::Preferences(_) => None,
             })
             .collect();
         let folder = self.workspace.as_ref().map(|tree| tree.root().display().to_string());
@@ -167,7 +172,8 @@ impl Application {
         let asked = Path::new(args.text("path")?);
         let open: Vec<&Path> = self.pages.iter().filter_map(|page| if let Page::Document(doc) = page { doc.path.as_deref() } else { None }).collect();
         let reach = Reach { workspace: self.workspace.as_ref().map(crate::application::workspace::tree::TreeModel::root), open, profile: &self.profile };
-        let path = reach.check(asked)?;
+        // The tab keeps the plain drive form (see open_paths), so the path is matched in that form too.
+        let path = notepp_core::library::plain(reach.check(asked)?);
         let meta = std::fs::metadata(&path).map_err(|error| agent(format!("{} cannot be read: {error}", path.display())))?;
         if !meta.is_file() || meta.len() > MAX_OPEN {
             return Err(agent(format!("{} is not a file, or is larger than 64 MiB.", path.display())));
@@ -198,5 +204,52 @@ impl Application {
             self.mcp_write_all(&tab, body, window, cx)?;
         }
         Ok(json!({ "tab": tab.id, "title": tab.title }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::pages::Start;
+    use crate::application::Application;
+    use gpui_kit::{AppContext as _, TestAppContext, base::Root};
+    use notepp_core::mcp::args::Args;
+    use serde_json::json;
+
+    /// A tab restored with a `\\?\` path keeps the plain form, which is what agents see and send back.
+    #[gpui_kit::test]
+    fn a_restored_verbatim_path_is_listed_plain_and_found_again(cx: &mut TestAppContext) {
+        let base = std::env::temp_dir().join(format!("notepp-mcp-tabs-{}", std::process::id()));
+        let (profile, folder) = (base.join("profile"), base.join("work"));
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("notes.md");
+        std::fs::write(&file, "# Notes\n").unwrap();
+        let stored = if cfg!(windows) { format!(r"\\?\{}", file.display()) } else { file.display().to_string() };
+        cx.update(gpui_kit::init);
+        let mut application = None;
+        let window = cx.add_window(|window, cx| {
+            let view = cx.new(|cx| Application::with_profile(Vec::new(), profile.clone(), window, cx));
+            application = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        let app = application.unwrap();
+        let open = |cx: &mut TestAppContext| {
+            cx.update_window(window.into(), |_, window, cx| {
+                app.update(cx, |app, cx| {
+                    app.set_workspace(folder.clone(), cx);
+                    app.mcp_open(Args(&json!({ "path": file.display().to_string() })), window, cx).map(|start| matches!(start, Start::Done(_)))
+                })
+            })
+            .unwrap()
+        };
+        cx.update_window(window.into(), |_, window, cx| app.update(cx, |app, cx| app.new_document("# Notes\n", Some(stored.clone().into()), window, cx)))
+            .unwrap();
+        assert!(open(cx).unwrap(), "the agent's plain path finds the restored tab, not a second copy");
+        let listed = cx.update_window(window.into(), |_, _, cx| app.update(cx, |app, cx| app.mcp_list_tabs(cx))).unwrap();
+        let tab = listed["tabs"].as_array().unwrap().iter().find(|tab| tab["title"] == "notes.md").unwrap().clone();
+        assert_eq!(tab["path"], file.display().to_string());
+        assert_eq!(tab["language"], "Markdown");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

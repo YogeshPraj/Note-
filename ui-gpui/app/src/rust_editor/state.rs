@@ -36,6 +36,10 @@ pub(super) struct State {
     pub minimap: super::minimap::Minimap,
     /// Where the minimap was last painted, for click-to-scroll.
     pub minimap_bounds: Option<gpui_kit::Bounds<gpui_kit::Pixels>>,
+    /// Ctrl+wheel lines not yet turned into a zoom step.
+    pub wheel: f32,
+    /// The carets before a Ctrl+click, which adds one to them.
+    pub ctrl_click: Option<Vec<(std::ops::Range<usize>, bool)>>,
 }
 
 pub(super) const ZOOM_RANGE: std::ops::RangeInclusive<i32> = -10..=20;
@@ -88,6 +92,8 @@ impl Default for State {
             call_tip: None,
             minimap: super::minimap::Minimap::default(),
             minimap_bounds: None,
+            wheel: 0.0,
+            ctrl_click: None,
         }
     }
 }

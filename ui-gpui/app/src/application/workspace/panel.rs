@@ -19,9 +19,7 @@ fn page_view(page: &Page) -> AnyView {
     match page {
         Page::Document(doc) => doc.editor.clone().into(),
         Page::Media(view) => view.clone().into(),
-        Page::Library(view) => view.clone().into(),
         Page::Preferences(view) => view.clone().into(),
-        Page::Palette(view) => view.clone().into(),
         Page::Compare(view) => view.clone().into(),
     }
 }
@@ -32,7 +30,7 @@ impl Application {
         if self.workbench.is_some() {
             return;
         }
-        let bench = cx.new(Workbench::new);
+        let bench = cx.new(|cx| Workbench::new(window, cx));
         self.workbench = Some(bench.clone());
         let subscription = cx.subscribe_in(&bench, window, Self::workbench_event);
         self.subscriptions.push(subscription);

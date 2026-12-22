@@ -18,7 +18,7 @@ fn settings_bound_short_values_and_stack_fields_in_narrow_content(cx: &mut TestA
             let number = window.find(view.control_id("count").unwrap()).bounds();
             let name = window.find(view.control_id("name").unwrap()).bounds();
             let dropdown = window.find(view.control_id("drop").unwrap()).bounds();
-            assert_eq!(number.size.width, px(96.));
+            assert_eq!(number.size.width, px(136.));
             assert!(name.size.width <= px(360.) && name.size.width > number.size.width, "{name:?}");
             assert!(dropdown.size.width <= px(240.) && dropdown.size.width > px(0.), "{dropdown:?}");
             assert!(dropdown.right() <= px(width) && name.right() <= px(width));

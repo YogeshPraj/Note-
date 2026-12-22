@@ -64,12 +64,15 @@ impl Bridge {
 }
 
 impl Editor {
-    /// Bring the model up to the surface now. Its change event arrives after the current update, so whatever reads the
-    /// model in the same update (closing, saving, a command) calls this first.
+    /// Bring the model up to the surface now, text and selection. Its change event arrives after the current update, and
+    /// a mouse selection sends none, so whatever reads the model in the same update (closing, saving, a menu command such
+    /// as Find taking the selected text) calls this first.
     pub(crate) fn sync_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self.bridge.state.read(cx).text();
         if shown.len() != self.model.len() || *shown != self.model.text().as_str() {
             self.pull(window, cx);
+        } else {
+            self.pull_selection(cx);
         }
     }
 
@@ -94,6 +97,12 @@ impl Editor {
         cx.emit(EditorEvent::Changed { content: revision != self.last_revision });
         self.last_revision = revision;
         cx.notify();
+    }
+
+    /// Select on the surface only, as a mouse drag does: the model learns of it when it next syncs.
+    #[cfg(test)]
+    pub(crate) fn select_on_surface(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.bridge.state.update(cx, |state, cx| state.set_selections(vec![(range, false)], cx));
     }
 
     /// The surface's caret and selection (moved by the user, which sends no event) reach the model before a command.

@@ -7,6 +7,8 @@ pub mod layout;
 pub enum Kind {
     Label,
     Edit,
+    /// A whole number with step buttons, kept between the optional smallest and largest values.
+    Number(Option<i32>, Option<i32>),
     Password,
     MultiEdit(bool),
     Check,

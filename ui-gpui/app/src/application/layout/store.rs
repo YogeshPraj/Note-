@@ -110,15 +110,19 @@ pub(crate) struct FloatEntry {
 fn slot_of(docs: &[DocKey], id: u64) -> Option<Slot> {
     let tab = docs.iter().position(|doc| doc.id == id)?;
     let token = Some(docs[tab].token).filter(|token| *token != 0);
-    // Path and position only describe a legacy slot; a slot with a token is found by the token alone.
-    Some(Slot { tab: if token.is_some() { 0 } else { tab }, token, path: if token.is_some() { None } else { docs[tab].path.clone() } })
+    let path = docs[tab].path.clone();
+    // A slot with a token is found by it; a file open only once also keeps its path, since a session recovered after a
+    // crash gives its tabs new identities. Copies of one file are told apart by token alone.
+    let unique = path.as_ref().is_some_and(|path| docs.iter().filter(|doc| doc.path.as_ref() == Some(path)).count() == 1);
+    Some(Slot { tab: if token.is_some() { 0 } else { tab }, token, path: if token.is_none() || unique { path } else { None } })
 }
 
 /// A token names exactly one current document or none; only a slot without one (a legacy file) falls back to path and position.
 fn resolve(slot: &Slot, docs: &[DocKey], used: &std::collections::HashSet<u64>) -> Option<u64> {
     let free = |index: usize| docs.get(index).filter(|doc| !used.contains(&doc.id));
     if let Some(token) = slot.token {
-        return docs.iter().find(|doc| doc.token == token && !used.contains(&doc.id)).map(|doc| doc.id);
+        let by_path = || slot.path.as_ref().and_then(|path| docs.iter().find(|doc| doc.path.as_ref() == Some(path) && !used.contains(&doc.id)));
+        return docs.iter().find(|doc| doc.token == token && !used.contains(&doc.id)).or_else(by_path).map(|doc| doc.id);
     }
     match &slot.path {
         Some(path) => free(slot.tab)
@@ -246,6 +250,15 @@ mod tests {
         assert_eq!(restored.floats, [Float { doc: 302, rect: RECT }]);
         // The documented document is gone: nothing is invented for its neighbour.
         assert_eq!(stored.restore(&[key(301, Some("same")), key(303, None)]).floats, []);
+    }
+
+    #[test]
+    fn a_file_keeps_its_place_when_a_recovered_session_renumbers_the_tabs() {
+        let mut model = LayoutModel::default();
+        model.dock(11, DockSide::Right);
+        let stored = Stored::capture(&model, &[key(10, Some("a")), key(11, Some("b"))]);
+        let restored = stored.restore(&[DocKey { id: 79, token: 79, path: Some("a".into()) }, DocKey { id: 80, token: 80, path: Some("b".into()) }]);
+        assert_eq!(restored.dock.map(|dock| dock.doc), Some(80));
     }
 
     #[test]

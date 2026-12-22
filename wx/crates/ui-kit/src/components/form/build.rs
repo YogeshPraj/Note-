@@ -48,7 +48,7 @@ impl Built {
                 self.map.insert(c.id, W::Pw(m, pl, Rc::new(std::cell::Cell::new(true))));
                 self.kinds.push((c.id, c.kind));
             }
-            Kind::Edit | Kind::MultiEdit(_) => {
+            Kind::Edit | Kind::Number(..) | Kind::MultiEdit(_) => {
                 let mut b = TextCtrl::builder(d).with_value(&c.text).with_pos(p).with_size(s);
                 b = match c.kind {
                     Kind::MultiEdit(true) => b.with_style(TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly),
@@ -56,7 +56,7 @@ impl Built {
                     _ => b,
                 };
                 let raw = b.build();
-                if c.kind == Kind::Edit {
+                if matches!(c.kind, Kind::Edit | Kind::Number(..)) {
                     crate::theme::drop_border(&raw);
                 }
                 let t = TextBox::adopt(raw);

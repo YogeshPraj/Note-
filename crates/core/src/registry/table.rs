@@ -1,6 +1,7 @@
 //! The command table: one row per fixed command.
 
 use super::*;
+use crate::commands::{ID_FOLD_LEVEL_BASE, ID_JUMP_DOWN_BASE, ID_JUMP_UP_BASE, ID_TAB_BASE};
 
 /// Every fixed command, in the palette's order.
 pub static SPECS: &[CommandSpec] = &[
@@ -26,7 +27,7 @@ pub static SPECS: &[CommandSpec] = &[
     row(ID_CLOSE_RIGHT, "Close All to the Right", "File: Close All to the Right", "", ""),
     row(ID_CLOSE_UNCHANGED, "Close All Unchanged", "File: Close All Unchanged", "", ""),
     row(ID_RECYCLE, "Move to Recycle &Bin", "File: Move to Recycle Bin", "", ""),
-    row(ID_PRINT, "Print &Preview / Print...", "File: Print...", "", ""),
+    row(ID_PRINT, "Print &Preview / Print...", "File: Print...", "Ctrl+P", ""),
     row(ID_PRINT_NOW, "Print No&w", "File: Print Now", "", ""),
     row(ID_PAGE_SETUP, "Page Se&tup...", "File: Page Setup...", "", ""),
     row(ID_ENCRYPT, "&Encrypt This File", "File: Encrypt This File", "", ""),
@@ -73,7 +74,7 @@ pub static SPECS: &[CommandSpec] = &[
     row(ID_OPEN_ALL_RECENT, "", "File: Open All Recent Files", "", ""),
     row(ID_RECENT_CLEAR, "", "File: Empty Recent Files List", "", ""),
     row(ID_WORKSPACE_TOGGLE, "Folder as Workspace", "View: Toggle Folder Workspace", "", ""),
-    row(ID_QUICKOPEN, "Quick Open...", "File: Quick Open...", "Ctrl+P", ""),
+    row(ID_QUICKOPEN, "Quick Open...", "File: Quick Open...", "Ctrl+Alt+P", ""),
     gated(ID_UNDO, "&Undo", "Edit: Undo", "Ctrl+Z", "Ctrl+Z or Alt+Backspace", can_undo),
     gated(ID_CUT, "Cu&t", "Edit: Cut", "Ctrl+X", "Ctrl+X or Shift+DEL", has_selection),
     gated(ID_COPY, "&Copy", "Edit: Copy", "Ctrl+C", "Ctrl+C or Ctrl+INS", has_selection),
@@ -279,4 +280,40 @@ pub static SPECS: &[CommandSpec] = &[
     row(ID_SYM_CTRL, "Show Control Characters && Unicode EOL", "", "", ""),
     row(ID_PALETTE, "Command Palette...", "", "Ctrl+Shift+P", ""),
     row(ID_PRESET_BASE, "Default (light)", "", "", ""),
+    // Notepad++'s numbered defaults; the menus label these items themselves.
+    row(ID_FOLD_LEVEL_BASE, "", "View: Fold Level 1", "Alt+1", ""),
+    row(ID_UNFOLD_LEVEL_BASE, "", "View: Unfold Level 1", "Alt+Shift+1", ""),
+    row(ID_FOLD_LEVEL_BASE + 1, "", "View: Fold Level 2", "Alt+2", ""),
+    row(ID_UNFOLD_LEVEL_BASE + 1, "", "View: Unfold Level 2", "Alt+Shift+2", ""),
+    row(ID_FOLD_LEVEL_BASE + 2, "", "View: Fold Level 3", "Alt+3", ""),
+    row(ID_UNFOLD_LEVEL_BASE + 2, "", "View: Unfold Level 3", "Alt+Shift+3", ""),
+    row(ID_FOLD_LEVEL_BASE + 3, "", "View: Fold Level 4", "Alt+4", ""),
+    row(ID_UNFOLD_LEVEL_BASE + 3, "", "View: Unfold Level 4", "Alt+Shift+4", ""),
+    row(ID_FOLD_LEVEL_BASE + 4, "", "View: Fold Level 5", "Alt+5", ""),
+    row(ID_UNFOLD_LEVEL_BASE + 4, "", "View: Unfold Level 5", "Alt+Shift+5", ""),
+    row(ID_FOLD_LEVEL_BASE + 5, "", "View: Fold Level 6", "Alt+6", ""),
+    row(ID_UNFOLD_LEVEL_BASE + 5, "", "View: Unfold Level 6", "Alt+Shift+6", ""),
+    row(ID_FOLD_LEVEL_BASE + 6, "", "View: Fold Level 7", "Alt+7", ""),
+    row(ID_UNFOLD_LEVEL_BASE + 6, "", "View: Unfold Level 7", "Alt+Shift+7", ""),
+    row(ID_FOLD_LEVEL_BASE + 7, "", "View: Fold Level 8", "Alt+8", ""),
+    row(ID_UNFOLD_LEVEL_BASE + 7, "", "View: Unfold Level 8", "Alt+Shift+8", ""),
+    row(ID_TAB_BASE, "", "View: Go to Tab 1", "Ctrl+Num 1", ""),
+    row(ID_TAB_BASE + 1, "", "View: Go to Tab 2", "Ctrl+Num 2", ""),
+    row(ID_TAB_BASE + 2, "", "View: Go to Tab 3", "Ctrl+Num 3", ""),
+    row(ID_TAB_BASE + 3, "", "View: Go to Tab 4", "Ctrl+Num 4", ""),
+    row(ID_TAB_BASE + 4, "", "View: Go to Tab 5", "Ctrl+Num 5", ""),
+    row(ID_TAB_BASE + 5, "", "View: Go to Tab 6", "Ctrl+Num 6", ""),
+    row(ID_TAB_BASE + 6, "", "View: Go to Tab 7", "Ctrl+Num 7", ""),
+    row(ID_TAB_BASE + 7, "", "View: Go to Tab 8", "Ctrl+Num 8", ""),
+    row(ID_TAB_BASE + 8, "", "View: Go to Tab 9", "Ctrl+Num 9", ""),
+    row(ID_JUMP_DOWN_BASE, "", "Search: Jump Down to 1st Style", "Ctrl+1", ""),
+    row(ID_JUMP_UP_BASE, "", "Search: Jump Up to 1st Style", "Ctrl+Shift+1", ""),
+    row(ID_JUMP_DOWN_BASE + 1, "", "Search: Jump Down to 2nd Style", "Ctrl+2", ""),
+    row(ID_JUMP_UP_BASE + 1, "", "Search: Jump Up to 2nd Style", "Ctrl+Shift+2", ""),
+    row(ID_JUMP_DOWN_BASE + 2, "", "Search: Jump Down to 3rd Style", "Ctrl+3", ""),
+    row(ID_JUMP_UP_BASE + 2, "", "Search: Jump Up to 3rd Style", "Ctrl+Shift+3", ""),
+    row(ID_JUMP_DOWN_BASE + 3, "", "Search: Jump Down to 4th Style", "Ctrl+4", ""),
+    row(ID_JUMP_UP_BASE + 3, "", "Search: Jump Up to 4th Style", "Ctrl+Shift+4", ""),
+    row(ID_JUMP_DOWN_BASE + 4, "", "Search: Jump Down to 5th Style", "Ctrl+5", ""),
+    row(ID_JUMP_UP_BASE + 4, "", "Search: Jump Up to 5th Style", "Ctrl+Shift+5", ""),
 ];

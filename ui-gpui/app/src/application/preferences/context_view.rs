@@ -7,11 +7,12 @@ use gpui_kit::{
     AnyView, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window,
     component::{
-        ActiveTheme as _,
+        ActiveTheme as _, Icon, IconName, Sizable as _,
         button::Button,
         h_flex,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
         list::ListItem,
+        scroll::ScrollableElement as _,
     },
     div, px,
 };
@@ -174,7 +175,7 @@ impl ContextView {
 }
 
 fn framed(id: &'static str, rows: Vec<gpui_kit::AnyElement>, cx: &Context<ContextView>) -> impl IntoElement {
-    div().id(id).h(px(180.0)).overflow_y_scroll().border_1().border_color(cx.theme().border).children(rows)
+    div().id(id).h(px(180.0)).border_1().border_color(cx.theme().border).child(div().size_full().children(rows).overflow_y_scrollbar().id((id, 1usize)))
 }
 
 impl ContextView {
@@ -187,6 +188,7 @@ impl ContextView {
                 ListItem::new(("context-entry", row))
                     .selected(self.selected == Some(row))
                     .min_h(px(32.0))
+                    .text_sm()
                     .accessibility_label(shown.clone())
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.selected = Some(row);
@@ -207,6 +209,7 @@ impl ContextView {
                 ListItem::new(("context-candidate", row))
                     .selected(self.picked.as_deref() == Some(name))
                     .min_h(px(32.0))
+                    .text_sm()
                     .accessibility_label(name)
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.picked = Some(name.to_string());
@@ -250,7 +253,9 @@ impl Render for ContextView {
             .child(framed("context-entries", current, cx))
             .child(Self::edit_buttons(cx))
             .child("Available commands")
-            .child(Input::new(&self.filter).id("context-filter").aria_label("Filter commands to add"))
+            .child(
+                Input::new(&self.filter).prefix(Icon::new(IconName::Search).small()).cleanable(true).id("context-filter").aria_label("Filter commands to add"),
+            )
             .child(framed("context-candidates", candidates, cx))
             .child(Button::new("context-add").label("Add selected command").on_click(cx.listener(|view, _, _, cx| view.add(view.picked.clone(), cx))))
             .children(

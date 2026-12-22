@@ -70,11 +70,15 @@ impl ChromeView {
                 div()
                     .flex()
                     .gap(length(spacing.sm))
-                    .when(tab.pinned, |prefix| prefix.child("Pinned"))
+                    .items_center()
+                    // Kit tabs own their borders, so the tab colour is a swatch beside the name.
+                    .when_some(tab.color, |prefix, color_value| {
+                        prefix.child(div().size(length(spacing.sm.saturating_mul(2))).rounded_full().bg(color(color_value)))
+                    })
+                    .when(tab.pinned, |prefix| prefix.child(gpui::component::Icon::new(gpui::assets::IconName::Pin)))
                     .when(tab.dirty, |prefix| prefix.child("●"))
                     .children(tab.badge.map(str::to_owned)),
             )
-            .when_some(tab.color, |tab, color_value| tab.border_t_2().border_color(color(color_value)))
             .when(tab.beside, |tab| tab.border_b_2().border_color(cx.theme().primary))
             .on_mouse_down(
                 MouseButton::Right,
@@ -82,6 +86,15 @@ impl ChromeView {
                     if index < view.tabs.len() {
                         let (x, y) = coordinates(event.position);
                         cx.emit(super::ChromeEvent::Tab(TabEvent::Context(index, x, y)));
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(move |view, _, _, cx| {
+                    if index < view.tabs.len() && !view.tabs[index].pinned {
+                        cx.emit(super::ChromeEvent::Tab(TabEvent::Close(index)));
                         cx.stop_propagation();
                     }
                 }),
@@ -103,6 +116,10 @@ impl ChromeView {
                 cx.stop_propagation();
             }
         }));
+        let preview = self.tab_preview.clone().filter(|_| self.selected != Some(index));
+        result = result.when_some(preview, |result, preview| {
+            result.tooltip(move |window, cx| gpui::component::tooltip::Tooltip::new(preview(index, cx)).build(window, cx))
+        });
         result.when(!tab.pinned, |result| result.suffix(self.close_tab_button(index, tab, cx)))
     }
 

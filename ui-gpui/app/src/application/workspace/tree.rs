@@ -187,8 +187,7 @@ impl TreeModel {
                 Item::Entry(path, Kind::File, depth) => rows.push(Row { label: name(&path), path, depth, kind: RowKind::File }),
                 Item::Entry(path, Kind::Dir, depth) => {
                     let expanded = self.expanded.contains(&path);
-                    let label = if depth == 0 { path.display().to_string() } else { name(&path) };
-                    rows.push(Row { path: path.clone(), depth, kind: RowKind::Dir { expanded }, label });
+                    rows.push(Row { label: name(&path), path: path.clone(), depth, kind: RowKind::Dir { expanded } });
                     if expanded {
                         self.push_children(&path, depth + 1, &mut stack);
                     }

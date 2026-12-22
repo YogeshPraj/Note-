@@ -4,7 +4,7 @@
 Behavior follows long-established editor conventions; visuals follow Windows Fluent guidelines (clean, flat, generous spacing).
 
 ## Principles
-1. Keyboard first: every action has a command, every command can be bound to a key. Familiar default shortcuts.
+1. Keyboard first: every action has a command, every command can be bound to a key. Default shortcuts follow Notepad++ (see decisions.md, "Notepad++ shortcuts"), including Ctrl+wheel zoom and Ctrl+click for another caret.
 2. Never block the UI: anything that can take >100 ms runs in the background with a progress indicator and is cancelable.
 3. No data loss: unsaved changes are always confirmed; crash recovery / session restore for open tabs.
 4. Predictable: same action looks and behaves the same everywhere (one component per pattern).
@@ -26,19 +26,21 @@ Behavior follows long-established editor conventions; visuals follow Windows Flu
 
 ## Personal library
 
-- **View > Personal Library** opens or activates one native tab, also available in the command palette.
-- **Choose Folder** remembers the selected root in preferences. Reopening the page scans that root; the tab itself is
-  not restored as a document. No folder is chosen or created without the user's action.
-- Select a folder to include its descendants, or **All folders** for the whole library. Search matches every
-  whitespace-separated word across titles, relative paths and content. Tags accepts multiple exact inline hashtags,
-  such as `#work #rust`; every requested tag must match. Press Enter or **Search** to apply text/tag changes.
-- Double-click a note, press Enter in the notes list, or use **Open Note** to open it in a normal editor tab.
-  The Library does not own a second editor or create/rename/delete notes.
-- Scans and searches run on a cancellable worker, with inline progress/errors. Failed or cancelled operations never
-  display partial results as success. Refresh clears previous results rather than silently retaining stale content.
+- **View > Personal Library** opens or closes a side panel under the folder tree, also available in the command
+  palette. Notes open in normal editor tabs; the panel is not restored as a document.
+- **Choose Folder** remembers the selected root in preferences. Opening the panel again scans that root. With no
+  folder chosen, the panel says so and offers Choose Folder; no folder is chosen or created without the user's action.
+- Notes show by title, grouped under their folders, with up to three of their tags. Folders start open; the panel
+  remembers which ones you closed until another root is chosen.
+- One search box filters as you type. Every word must appear across titles, relative paths and content; words that
+  start with `#` are exact tags, so `#rust` does not match `#rusty`.
+- Click a note, or press Enter on it, to open it. Arrow keys move through the tree and open or close folders. The Library
+  does not own a second editor or create/rename/delete notes.
+- Scans and searches run on a cancellable worker with progress in the panel; Cancel replaces the header buttons while
+  one runs. Failed or cancelled operations never display partial results as success. Refresh clears previous results
+  rather than silently retaining stale content.
 - Use **Refresh** after saves or external edits. The Library has no automatic watcher or persistent content index.
-- The page uses existing themed native kit controls. Document Save/Print/edit commands do not operate on it;
-  its non-document page cannot dock or float in this initial implementation.
+- Document Save/Print/edit commands do not operate on the panel, and it cannot dock or float.
 
 ## Additive GPUI application
 
@@ -81,7 +83,7 @@ Behavior follows long-established editor conventions; visuals follow Windows Flu
 - Shared forms align nearby label/input rectangles into left-to-right rows; enclosing group rectangles become
   compact headings rather than blank space. Content scrolls independently of the confirmation buttons.
 - Settings toggles, numbers, dropdowns and action buttons sit beside their labels on wide pages; Kit stacks
-  them when the settings content area is at most 480 logical pixels wide. Number fields are 96 pixels,
+  them when the settings content area is at most 480 logical pixels wide. Number boxes with step buttons are 136 pixels,
   dropdowns at most 240 and text fields at most 360, leaving longer text and custom editors on their own row.
   Choices and colour/shortcut/context-menu action rows wrap.
   Shortcut and context-menu selections use Kit ListItem rows. Long list text truncates visually but retains
@@ -94,8 +96,25 @@ Behavior follows long-established editor conventions; visuals follow Windows Flu
   Case, word, regex and wrap options remain immediately visible. Advanced options disclose newline matching,
   extended escapes, backward direction and selection scope. Collapsing never resets their values; an active
   count warns when hidden options still apply, and the Kit disclosure button exposes its expanded state.
-- Personal Library gives folders a 240-pixel sidebar capped at 35% and notes the remaining space.
-  Below 600 pixels of actual list-container width, folders stack above notes and take 35% of list height.
+- The Find panel is docked along the bottom of the window, under every tab, not inside one document; switching tabs
+  keeps it open. While it has the keyboard, the document still draws its selection, so a found match stays visible.
+- "Current tab" (on by default) limits Find, Count, Find All, Mark and Replace All to the selected tab. Off, they cover
+  every open document tab: Find Next goes on into the next tab, results list each tab's name, and Replace All changes
+  nothing unless every tab is unchanged since the search (each tab undoes its own replacements). Replace (one match)
+  always acts in the selected tab. Read-only tabs are skipped and counted.
+- Notepad++ Find dialog parity: opening Find puts one line of selected text in the Find box. Find and Replace each
+  have a drop-down of the last 10 terms (kept with the settings), and Replace / Find in Files have a swap button.
+- Find in Files has Replace in Files (asks first; files open in a tab change in the tab and stay unsaved and undoable;
+  other files are written only if unchanged since the search and re-encoded byte for byte; cancel stops between
+  files), "Follow current doc." and `!\folder` exclusions in Filters.
+- Mark has "Bookmark line", "Purge for each search" (off: marks add up until Clear Marks) and Copy Marked Text.
+  Incremental has "Highlight all" and shows the match count.
+- The result list groups the latest search by file (each group folds) with earlier searches folded below it. Its
+  right-click menu has Copy, Copy Pathnames, Find in These Results, Open All, Collapse/Expand All, Clear All and
+  Purge for Every Search.
+- The command palette is a popup over the editor, like Quick Open, not a tab; each command's shortcut sits right-aligned.
+- The folder tree and Personal Library share one tree panel component (GPUI Kit's tree with a header, optional search
+  and empty state), in a 260-pixel column capped at 30% of the window; when both are open they split it.
   Labelled text/tag filters wrap independently; lists keep their own scrolling and Enter/double-click activation.
   This prioritises note titles over folder names rather than shrinking two equal columns to unreadable widths.
 - Quick Open and Windows pickers stay within the workbench with consistent padding and a labelled filter.

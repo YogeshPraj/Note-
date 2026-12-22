@@ -26,7 +26,8 @@ impl Mode {
     }
 }
 
-/// Everything the panel controls, read as one consistent snapshot.
+/// Everything the panel controls, read as one consistent snapshot. Each flag is one of the panel's checkboxes.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Settings {
     pub opts: Opts,
@@ -36,11 +37,33 @@ pub(crate) struct Settings {
     pub filters: String,
     pub recursive: bool,
     pub hidden: bool,
+    /// Find, Replace and Mark work on the selected tab only; off, they cover every open document tab.
+    pub current_tab: bool,
+    /// Find in Files: the folder follows the selected document's folder.
+    pub follow: bool,
+    /// Mark: also bookmark each marked line.
+    pub bookmark: bool,
+    /// Mark: clear earlier marks before each Mark All; off, marks add up until Clear Marks.
+    pub purge: bool,
+    /// Incremental: highlight every match as you type.
+    pub highlight_all: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { opts: Opts { wrap: true, ..Opts::default() }, backward: false, directory: String::new(), filters: "*.*".into(), recursive: true, hidden: false }
+        Self {
+            opts: Opts { wrap: true, ..Opts::default() },
+            backward: false,
+            directory: String::new(),
+            filters: "*.*".into(),
+            recursive: true,
+            hidden: false,
+            current_tab: true,
+            follow: false,
+            bookmark: false,
+            purge: false,
+            highlight_all: false,
+        }
     }
 }
 

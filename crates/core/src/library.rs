@@ -39,13 +39,26 @@ pub struct Library {
     root: PathBuf,
 }
 
+/// Windows `canonicalize` answers `\\?\C:\…`, which then shows in titles and recent files. Keep the ordinary
+/// drive form when it means the same file: a drive path short enough to need no long-path prefix.
+pub fn plain(path: PathBuf) -> PathBuf {
+    if cfg!(windows)
+        && let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\"))
+        && rest.as_bytes().get(1..3) == Some(b":\\".as_slice())
+        && rest.len() < 248
+    {
+        return PathBuf::from(rest);
+    }
+    path
+}
+
 impl Library {
     /// Resolve a chosen root, retaining its native filesystem spelling.
     ///
     /// # Errors
     /// Reports an inaccessible root or a path that is not a directory.
     pub fn open(root: &Path) -> Result<Self, Error> {
-        let root = std::fs::canonicalize(root).map_err(|error| io_error(root, &error))?;
+        let root = plain(std::fs::canonicalize(root).map_err(|error| io_error(root, &error))?);
         if !root.is_dir() {
             return Err(Error::InvalidRequest(format!("Library root is not a directory: {}", root.display())));
         }

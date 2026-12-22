@@ -16,7 +16,6 @@ const LOWER: usize = 247;
 const DIGITS: usize = 248;
 const SYMBOLS: usize = 249;
 pub(super) const GENERATE: usize = 250;
-const SHOW: usize = 251;
 
 /// The generator options typed into the form; an unreadable length falls back to the default.
 fn options(length: &str, flags: [bool; 4]) -> GenOpts {
@@ -34,9 +33,9 @@ impl Application {
             ctls.push(ctl(id, kind, "", 12, y + 20, if id == PASSWORD { 380 } else { 560 }, 26));
         }
         ctls.push(ctl(GENERATE, Kind::Button, "Generate", 400, 134, 172, 26));
-        ctls.push(ctl(SHOW, Kind::Check, "Show password", 400, 162, 172, 22));
-        ctls.push(ctl(LENGTH, Kind::Edit, "20", 12, 224, 50, 26));
-        for (id, label, x) in [(UPPER, "A-Z", 72), (LOWER, "a-z", 132), (DIGITS, "0-9", 192), (SYMBOLS, "!@#", 252)] {
+        ctls.push(ctl(300 + LENGTH, Kind::Label, "Length:", 12, 224, 60, 26));
+        ctls.push(ctl(LENGTH, Kind::Number(Some(5), Some(128)), "20", 80, 224, 130, 26));
+        for (id, label, x) in [(UPPER, "A-Z", 222), (LOWER, "a-z", 292), (DIGITS, "0-9", 362), (SYMBOLS, "!@#", 432)] {
             ctls.push(ctl(id, Kind::Check, label, x, 226, 56, 22));
         }
         ctls.push(ctl(300 + NOTES, Kind::Label, "Notes:", 12, 262, 300, 18));
@@ -47,12 +46,6 @@ impl Application {
             None,
             |app, host, event, window, cx| match event {
                 FormEvent::Changed(id) if *id == GENERATE => app.vault_generate(host, window, cx),
-                FormEvent::Changed(id) if *id == SHOW => {
-                    let shown = host.form.update(cx, |form, cx| form.checked(SHOW).and_then(|shown| form.set_masked(PASSWORD, !shown, window, cx)));
-                    if let Err(error) = shown {
-                        app.report(format!("The password field could not be changed: {error}"), cx);
-                    }
-                }
                 FormEvent::Changed(_) => {}
                 FormEvent::Applied(values) => {
                     let item = NewItem {

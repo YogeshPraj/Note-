@@ -1,15 +1,16 @@
 use super::{Control, Page, Row, Settings, Value};
+use crate::controls::number_box;
 use crate::theme::length;
 use gpui::component::{
     ActiveTheme,
     button::Button,
-    checkbox::Checkbox,
     group_box::GroupBoxVariant,
     input::Input,
     label::Label,
     radio::{Radio, RadioGroup},
     select::Select,
     setting::{SettingField, SettingGroup, SettingItem, SettingPage, Settings as KitSettings},
+    switch::Switch,
 };
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -90,15 +91,14 @@ impl Settings {
         let key = row.key;
         let element = match &row.control {
             Control::Toggle(_) => Some(
-                Checkbox::new(live.id.clone())
+                Switch::new(live.id.clone())
                     .accessibility_label(row.title.clone())
                     .checked(matches!(live.value, Some(Value::Bool(true))))
                     .on_change(cx.listener(move |settings, value, _, cx| settings.report_change(key, Value::Bool(*value), cx)))
                     .into_any_element(),
             ),
-            Control::Text(_) | Control::Number { .. } => {
-                live.input.as_ref().map(|input| Input::new(input).id(live.id.clone()).aria_label(row.title.clone()).into_any_element())
-            }
+            Control::Number { .. } => live.input.as_ref().map(|input| number_box(&live.id, input, &row.title, false)),
+            Control::Text(_) => live.input.as_ref().map(|input| Input::new(input).id(live.id.clone()).aria_label(row.title.clone()).into_any_element()),
             Control::Choice { options, .. } => {
                 let selected = match live.value {
                     Some(Value::Choice(index)) => Some(index),
@@ -130,7 +130,7 @@ impl Settings {
             Control::Heading => None,
         };
         let width = match row.control {
-            Control::Number { .. } => Some(96),
+            Control::Number { .. } => Some(136),
             Control::Dropdown { .. } => Some(240),
             Control::Text(_) => Some(360),
             _ => None,

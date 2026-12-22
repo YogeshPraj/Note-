@@ -3,6 +3,8 @@ extern crate gpui_kit as gpui;
 
 #[path = "forms_settings/design_layout.rs"]
 mod design_layout;
+#[path = "forms_settings/number_box.rs"]
+mod number_box;
 
 use gpui::{
     App, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, Render, TestAppContext, Window, WindowHandle, base::Root, div, test::TestWindowExt,
@@ -235,7 +237,7 @@ fn settings_numeric_choice_nested_navigation_and_custom_are_real_kit_views(cx: &
     });
     cx.run_until_parked();
     ui(cx, handle, |window, app| {
-        assert!(settings.read(app).validation("count").is_some());
+        assert_eq!(settings.read(app).input("count").unwrap().read(app).value().as_str(), "", "a number box takes no letters");
         assert_eq!(settings.read(app).value("count"), Some(&Value::Int(3)));
         window.press("ctrl-a", app);
         window.input("500", app);

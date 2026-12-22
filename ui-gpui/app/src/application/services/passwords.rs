@@ -11,7 +11,6 @@ const PASSWORD: usize = 202;
 const QUERY: usize = 210;
 const FIND: usize = 211;
 const LIST: usize = 212;
-const SHOW: usize = 233;
 const TOKEN: usize = 234;
 const TOKEN_FIELD: usize = 236;
 
@@ -110,8 +109,7 @@ impl Application {
         }
         ctls.push(ctl(232, Kind::Label, "Master password:", 12, 108, 396, 18));
         ctls.push(ctl(PASSWORD, Kind::Password, "", 12, 128, 396, 26));
-        ctls.push(ctl(SHOW, Kind::Check, "Show password", 12, 160, 190, 22));
-        ctls.push(ctl(TOKEN, Kind::Button, "Use a session token...", 212, 158, 196, 26));
+        ctls.push(ctl(TOKEN, Kind::Button, "Use a session token...", 12, 160, 396, 26));
         let spec =
             Spec { title: "Passwords", size: (420, 260), ctls, ok: if sign_in { "Sign in" } else { "Unlock" }, buttons: None, on_change: None, on_apply: None };
         self.open_form(
@@ -126,12 +124,6 @@ impl Application {
                     app.spawn_job(work, move |app, result, window, cx| app.unlocked(sign_in, result, window, cx), window, cx);
                 }
                 FormEvent::Cancelled => host.close(app, window, cx),
-                FormEvent::Changed(SHOW) => {
-                    let shown = host.form.update(cx, |form, cx| form.checked(SHOW).and_then(|shown| form.set_masked(PASSWORD, !shown, window, cx)));
-                    if let Err(error) = shown {
-                        app.report(format!("The password field could not be changed: {error}"), cx);
-                    }
-                }
                 FormEvent::Changed(TOKEN) => {
                     host.close(app, window, cx);
                     app.vault_token_form(sign_in, window, cx);

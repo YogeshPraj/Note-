@@ -48,7 +48,6 @@ use notepp_core::{doc::Enc, settings::Settings};
 use notepp_ui_gpui::{
     GpuiContext, GpuiWindow,
     chrome::{ChromeLabels, ChromeView},
-    quick_pick::QuickPickView,
 };
 use std::{
     path::PathBuf,
@@ -70,9 +69,7 @@ enum Page {
     Document(Document),
     Media(Entity<crate::media::Media>),
     Compare(Entity<documents_compare_view::CompareView>),
-    Library(Entity<LibraryView>),
     Preferences(Entity<notepp_ui_gpui::settings::Settings>),
-    Palette(Entity<QuickPickView>),
 }
 
 pub(crate) struct Application {
@@ -102,6 +99,8 @@ pub(crate) struct Application {
     modes: layout::modes::Modes,
     workspace: Option<workspace::tree::TreeModel>,
     workbench: Option<Entity<workspace::Workbench>>,
+    /// The open Personal Library panel and the subscription to it.
+    library: Option<(Entity<LibraryView>, Subscription)>,
     documents: documents::State,
     services: services::Services,
     toolbar_commands: Vec<usize>,
@@ -158,6 +157,7 @@ impl Application {
             modes: layout::modes::Modes::default(),
             workspace: None,
             workbench: None,
+            library: None,
             documents: documents::State::default(),
             services: services::Services::default(),
             toolbar_commands: Vec::new(),

@@ -13,7 +13,6 @@ use notepp_ui_gpui::settings::{Control, Custom, Page, Row};
 use std::rc::Rc;
 
 const EDITOR_WIDTH: i32 = 760;
-const FONT_KEY: &str = "font_family";
 
 pub(super) fn facts(settings: &Settings, dark: bool, state: &State) -> Facts {
     let services = &state.services;
@@ -73,11 +72,6 @@ fn rows(source: &[CoreRow], settings: &Settings, dark: bool, state: &State, miss
                 continue;
             }
             Core::Editor(editor) => editor_row(*editor, row, settings, dark, state),
-            Core::Button(label) if row.key == "font" => {
-                rows.extend(heading.take());
-                rows.extend(font_row(settings));
-                Some(Row::new(row.key, &row.title, &row.desc, Control::Button(label.clone())))
-            }
             other => state::offered(row.key).then(|| Row::new(row.key, &row.title, &row.desc, simple(other))),
         };
         match converted {
@@ -100,11 +94,6 @@ fn simple(control: &Core) -> Control {
         Core::Button(label) => Control::Button(label.clone()),
         Core::Heading | Core::Editor(_) => Control::Heading,
     }
-}
-
-fn font_row(settings: &Settings) -> Option<Row> {
-    state::offered(FONT_KEY)
-        .then(|| Row::new(FONT_KEY, "Font family", "Installed font family name, for example Cascadia Code.", Control::Text(settings.font.clone())))
 }
 
 /// The interface text size is this application's own: the wx one follows the system.
@@ -156,12 +145,12 @@ mod tests {
         let ids = titles(&pages);
         assert!(ids.contains(&"editor") && ids.contains(&"shortcuts") && ids.contains(&"agents") && ids.contains(&"brain"));
         let keys: Vec<_> = pages.iter().flat_map(|p| &p.rows).map(|row| row.key).collect();
-        assert!(keys.contains(&"tab") && keys.contains(&FONT_KEY) && keys.contains(&"enc_setup") && keys.contains(&"enc_lock"));
+        assert!(keys.contains(&"tab") && keys.contains(&"font") && keys.contains(&"enc_setup") && keys.contains(&"enc_lock"));
         assert_eq!(keys.contains(&"lock"), cfg!(windows), "the idle lock exists only where its consumer does");
         let unoffered = settings_pages::pages(&facts(&settings, false, &State::default()))
             .iter()
             .flat_map(|page| &page.rows)
-            .any(|row| !matches!(row.control, Core::Heading | Core::Editor(_)) && row.key != "font" && !state::offered(row.key));
+            .any(|row| !matches!(row.control, Core::Heading | Core::Editor(_)) && !state::offered(row.key));
         assert_eq!(ids.contains(&"unavailable"), unoffered, "hidden rows are listed exactly when there are any");
     }
     #[test]

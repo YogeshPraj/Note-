@@ -1,7 +1,7 @@
 use super::{Form, Kind, Status};
 use crate::contract::error::{Result, UiError};
 use crate::theme::length;
-use gpui::component::{ActiveTheme, Disableable, checkbox::Checkbox, list::ListItem};
+use gpui::component::{ActiveTheme, Disableable, checkbox::Checkbox, list::ListItem, scroll::ScrollableElement as _};
 use gpui::{AnyElement, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div};
 
 impl Form {
@@ -68,19 +68,7 @@ impl Form {
         let id = field.ctl.id;
         let disabled = !field.enabled || self.status != Status::Editing;
         let spacing = crate::contract::theme::Theme::default().spacing;
-        div()
-            .id(field.id.clone())
-            .role(gpui::Role::List)
-            .aria_label(field.name.clone())
-            .aria_disabled(disabled)
-            .track_focus(&field.focus)
-            .tab_index(0)
-            .tab_stop(!disabled)
-            .capture_key_down(cx.listener(move |form, event: &gpui::KeyDownEvent, _, cx| form.list_key(id, event, cx)))
-            .flex()
-            .flex_col()
-            .max_h(length(field.ctl.rect.3))
-            .overflow_y_scroll()
+        let rows = div()
             .child(div().flex().gap(length(spacing.md)).children(field.columns.iter().cloned().map(|name| div().flex_1().child(name))))
             .children(field.rows.iter().enumerate().map(|(row, cells)| {
                 let selected = field.selected.contains(&row);
@@ -102,6 +90,7 @@ impl Form {
                         .into_any_element()
                 } else {
                     ListItem::new((field.id.clone(), row))
+                        .text_sm()
                         .selected(selected)
                         .disabled(disabled)
                         .accessibility_label(label)
@@ -115,6 +104,21 @@ impl Form {
                         .into_any_element()
                 }
             }))
+            .overflow_y_scrollbar()
+            .id(format!("{}-scroll", field.id));
+        div()
+            .id(field.id.clone())
+            .role(gpui::Role::List)
+            .aria_label(field.name.clone())
+            .aria_disabled(disabled)
+            .track_focus(&field.focus)
+            .tab_index(0)
+            .tab_stop(!disabled)
+            .capture_key_down(cx.listener(move |form, event: &gpui::KeyDownEvent, _, cx| form.list_key(id, event, cx)))
+            .flex()
+            .flex_col()
+            .max_h(length(field.ctl.rect.3))
+            .child(rows)
             .border_1()
             .border_color(cx.theme().border)
             .focus_visible(|style| style.border_color(cx.theme().ring))

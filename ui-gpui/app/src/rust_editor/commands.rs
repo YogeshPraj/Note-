@@ -172,6 +172,15 @@ impl Editor {
     }
 
     /// The text's size as a share of the configured one, for the status bar. A zoom step is one pixel; a point is 4/3 of one.
+    pub(crate) fn zoom(&self) -> i32 {
+        self.state.zoom
+    }
+
+    pub(crate) fn set_zoom(&mut self, zoom: i32, cx: &mut gpui_kit::Context<Self>) {
+        self.state.zoom = zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
+        cx.notify();
+    }
+
     pub(crate) fn zoom_percent(&self) -> i32 {
         let size = self.settings.font_size.max(1) * 4;
         (size + self.state.zoom * 3) * 100 / size

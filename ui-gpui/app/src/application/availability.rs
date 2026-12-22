@@ -1,4 +1,4 @@
-use super::{Application, Page, chrome, navigation::tab_index};
+use super::{Application, chrome, navigation::tab_index};
 use gpui_kit::Context;
 use notepp_core::{
     commands as c,
@@ -82,7 +82,7 @@ impl Application {
             docked: self.layout_docked(),
             can_float: self.layout_can_float(cx),
             markdown: self.preview_markdown_document(),
-            library: matches!(self.pages.get(self.active), Some(Page::Library(_))),
+            library: self.library.is_some(),
             file_work: self.busy(),
         };
         if let Some(doc) = self.document() {

@@ -30,22 +30,26 @@ pub(super) enum Op {
 
 /// Identity of the document state a job started from.
 #[derive(Clone, Copy, Debug)]
-struct Meta {
-    id: u64,
-    revision: u64,
-    generation: u64,
+pub(super) struct Meta {
+    pub(super) id: u64,
+    pub(super) revision: u64,
+    pub(super) generation: u64,
 }
 
-enum Done {
+pub(super) enum Done {
     Step(Step),
-    Replaced { edit: Edit, next: Step },
+    Replaced {
+        edit: Edit,
+        next: Step,
+    },
     Edits(Vec<Edit>),
     Count(usize),
     Entries(Vec<Entry>, String),
-    Marked(Vec<Range<usize>>, Vec<Entry>, String),
+    /// Marks, the listed entries, the summary, and whether this is Clear Marks.
+    Marked(Vec<Range<usize>>, Vec<Entry>, String, bool),
 }
 
-fn work(op: Op, text: &str, opts: &Opts, selection: &Range<usize>, eol: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<Done, SearchError> {
+pub(super) fn work(op: Op, text: &str, opts: &Opts, selection: &Range<usize>, eol: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<Done, SearchError> {
     if text.get(selection.clone()).is_none() {
         return Err(SearchError::Stale("The selection"));
     }
@@ -60,7 +64,7 @@ fn work(op: Op, text: &str, opts: &Opts, selection: &Range<usize>, eol: &str, ca
         Op::Count => engine::count(text, opts, selection, cancel).map(Done::Count),
         Op::FindAll => {
             let listing = engine::find_all(text, opts, selection, cancel)?;
-            let mut summary = format!("{} matches", listing.total);
+            let mut summary = super::plural(listing.total, "match", "matches");
             if !listing.complete {
                 summary = format!("At least {} matches (limit reached)", engine::MAX_MATCHES);
             } else if listing.hits.len() < listing.total {
@@ -72,10 +76,10 @@ fn work(op: Op, text: &str, opts: &Opts, selection: &Range<usize>, eol: &str, ca
             let spans = engine::marks(text, opts, selection, cancel)?;
             let hits = engine::hits_from_spans(text, &spans[..spans.len().min(notepp_core::search::MAX_LIST)]);
             let entries = hits.into_iter().map(|hit| Entry::new(hit, text, None)).collect();
-            let summary = format!("{} matches", spans.len());
-            Ok(Done::Marked(spans, entries, summary))
+            let summary = super::plural(spans.len(), "match", "matches");
+            Ok(Done::Marked(spans, entries, summary, false))
         }
-        Op::ClearMarks => Ok(Done::Marked(Vec::new(), Vec::new(), "0 matches".into())),
+        Op::ClearMarks => Ok(Done::Marked(Vec::new(), Vec::new(), "0 matches".into(), true)),
     }
 }
 
@@ -99,7 +103,7 @@ impl Application {
         }
     }
 
-    fn search_generation(&self, cx: &gpui_kit::App) -> u64 {
+    pub(super) fn search_generation(&self, cx: &gpui_kit::App) -> u64 {
         self.search.view.as_ref().map_or(0, |view| view.read(cx).generation)
     }
 
@@ -142,7 +146,7 @@ impl Application {
         );
     }
 
-    fn search_fresh(&self, meta: Meta, cx: &gpui_kit::App) -> Result<Entity<Editor>, SearchError> {
+    pub(super) fn search_fresh(&self, meta: Meta, cx: &gpui_kit::App) -> Result<Entity<Editor>, SearchError> {
         let editor = self.search_editor(meta.id).ok_or(SearchError::Stale("The document"))?;
         if editor.read(cx).model.revision() != meta.revision {
             return Err(SearchError::Stale("The document"));
@@ -186,22 +190,19 @@ impl Application {
             Done::Edits(edits) if edits.is_empty() => Ok("No matches to replace.".into()),
             Done::Edits(edits) => {
                 apply_edits(editor, &edits, window, cx)?;
-                Ok(format!("Replaced {} matches; Undo reverts them in one step.", edits.len()))
+                Ok(format!("Replaced {}; Undo reverts them in one step.", super::plural(edits.len(), "match", "matches")))
             }
-            Done::Count(count) => Ok(format!("{count} matches.")),
+            Done::Count(count) => Ok(format!("{}.", super::plural(count, "match", "matches"))),
             Done::Entries(entries, summary) => {
                 let revision = editor.read(cx).model.revision();
-                if let Some(view) = &self.search.view {
-                    let set = ResultSet::new(Origin::Document { id: meta.id, revision }, entries, summary.clone());
-                    view.update(cx, |view, cx| {
-                        view.results = Some(set);
-                        cx.notify();
-                    });
-                }
+                self.search_show(ResultSet::new(Origin::Document { id: meta.id, revision }, entries, summary.clone()), cx);
                 Ok(summary)
             }
-            Done::Marked(spans, entries, summary) => {
-                editor.update(cx, |editor, cx| editor.set_search_marks(spans, cx));
+            Done::Marked(spans, entries, summary, clear) => {
+                self.search_mark(editor, spans, clear, cx);
+                if clear {
+                    return Ok("Marks cleared.".into());
+                }
                 self.search_apply(meta, editor, Done::Entries(entries, summary.clone()), window, cx)?;
                 Ok(format!("{summary} marked."))
             }
@@ -224,7 +225,7 @@ pub(super) fn select_range(editor: &Entity<Editor>, range: Range<usize>, window:
 /// edit boundaries, 8 MiB / 64 KiB budget of the whole result, CRLF integrity) and the revision is re-checked by the
 /// caller, so the batch is not expected to fail; `Model::replace_all` also rejects bad ranges before changing anything.
 /// There is deliberately no undo-based rollback: undoing would rewrite history the user did not ask to change.
-fn apply_edits(editor: &Entity<Editor>, edits: &[Edit], window: &mut Window, cx: &mut Context<Application>) -> Result<(), SearchError> {
+pub(super) fn apply_edits(editor: &Entity<Editor>, edits: &[Edit], window: &mut Window, cx: &mut Context<Application>) -> Result<(), SearchError> {
     editor.update(cx, |editor, cx| {
         if editor.model.is_read_only() {
             return Err(SearchError::ReadOnly);

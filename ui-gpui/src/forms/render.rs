@@ -1,4 +1,5 @@
 use super::{Form, Kind, Status};
+use crate::controls::number_box;
 use crate::theme::length;
 use gpui::component::{
     ActiveTheme, Disableable,
@@ -7,6 +8,7 @@ use gpui::component::{
     input::{Input, Textarea},
     label::Label,
     radio::{Radio, RadioGroup},
+    scroll::ScrollableElement as _,
 };
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, rgb};
@@ -41,11 +43,12 @@ impl Render for Form {
                     .id(("form-body", cx.entity_id()))
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap(length(spacing.md))
-                    .children(self.render_rows(cx)),
+                    .children(self.render_rows(cx))
+                    .overflow_y_scrollbar()
+                    .id(("form-scroll", cx.entity_id())),
             );
         if let Some(error) = self.error.as_ref().filter(|error| error.field.is_none_or(|id| self.field(id).is_err())) {
             root = root.child(
@@ -132,9 +135,11 @@ impl Form {
         let disabled = !field.enabled || self.status != Status::Editing;
         let label = field.ctl.text.clone();
         let element = match field.ctl.kind {
-            Kind::Edit | Kind::Password => {
-                field.input.as_ref().map(|state| Input::new(state).id(field.id.clone()).aria_label(field.name.clone()).disabled(disabled).into_any_element())
-            }
+            Kind::Edit | Kind::Password => field.input.as_ref().map(|state| {
+                let input = Input::new(state).id(field.id.clone()).aria_label(field.name.clone()).disabled(disabled);
+                if field.ctl.kind == Kind::Password { input.mask_toggle() } else { input }.into_any_element()
+            }),
+            Kind::Number(..) => field.input.as_ref().map(|state| number_box(&field.id, state, &field.name, disabled)),
             Kind::MultiEdit(readonly) => field.multiline.as_ref().map(|state| {
                 div()
                     .id(field.id.clone())

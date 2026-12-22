@@ -97,7 +97,7 @@ impl Form {
         let (mut text, mut checked) = (HashMap::new(), HashMap::new());
         for field in &self.controls {
             match field.ctl.kind {
-                Kind::Edit | Kind::Password | Kind::MultiEdit(_) => {
+                Kind::Edit | Kind::Number(..) | Kind::Password | Kind::MultiEdit(_) => {
                     text.insert(field.ctl.id, field.text(cx));
                 }
                 Kind::Check | Kind::Radio(_) => {

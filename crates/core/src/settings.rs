@@ -15,6 +15,8 @@ pub struct Settings {
     pub font_size: i32,
     /// Points of the menus, tabs, bars and pages around the editor (the GPUI interface; wx follows the system's size).
     pub ui_font_size: i32,
+    /// Editor zoom steps shared by every document (the GPUI app; wx keeps Scintilla's own), kept across restarts.
+    pub zoom: i32,
     pub tab_width: i32,
     pub use_spaces: bool,
     /// Column of the vertical guide line; 0 = off.
@@ -59,6 +61,10 @@ pub struct Settings {
     pub brain_encrypt: bool,
     /// Agents and the Brain (off, read or add): off until the user says.
     pub brain_agents: String,
+    /// Recent Find terms, newest first, as Notepad++'s Find box remembers them.
+    pub find_history: Vec<String>,
+    /// Recent Replace terms, newest first.
+    pub replace_history: Vec<String>,
 }
 
 /// The smallest and largest interface text, in points.
@@ -70,6 +76,7 @@ impl Default for Settings {
             font: "Cascadia Code".into(),
             font_size: 11,
             ui_font_size: 10,
+            zoom: 0,
             tab_width: 4,
             use_spaces: true,
             edge_column: 0,
@@ -98,6 +105,8 @@ impl Default for Settings {
             mcp_clients: Vec::new(),
             brain_encrypt: false,
             brain_agents: "read".into(),
+            find_history: Vec::new(),
+            replace_history: Vec::new(),
         }
     }
 }
@@ -137,6 +146,7 @@ impl Settings {
     pub fn clamp(&mut self) {
         self.font_size = self.font_size.clamp(6, 72);
         self.ui_font_size = self.ui_font_size.clamp(UI_FONT_SIZE.0, UI_FONT_SIZE.1);
+        self.zoom = self.zoom.clamp(-10, 20);
         self.tab_width = self.tab_width.clamp(1, 16);
         self.edge_column = self.edge_column.clamp(0, 500);
         self.passwords_auto_lock_min = self.passwords_auto_lock_min.min(1440);

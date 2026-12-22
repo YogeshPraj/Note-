@@ -7,6 +7,7 @@ use std::{
     cell::RefCell,
     fs,
     path::Path,
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -26,7 +27,7 @@ impl Folder {
     }
 
     fn note(&self) -> PathBuf {
-        fs::canonicalize(&self.0).unwrap().join("Work").join("Nested").join("Café.MD")
+        self.0.join("Work").join("Nested").join("Café.MD")
     }
 }
 
@@ -36,7 +37,9 @@ impl Drop for Folder {
     }
 }
 
-fn open(cx: &mut TestAppContext, root: Option<PathBuf>) -> (WindowHandle<Root>, Entity<LibraryView>) {
+type Events = Rc<RefCell<Vec<LibraryEvent>>>;
+
+fn open(cx: &mut TestAppContext, root: Option<PathBuf>) -> (WindowHandle<Root>, Entity<LibraryView>, Events) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         theme::apply(&Theme::light(), cx).unwrap();
@@ -48,7 +51,11 @@ fn open(cx: &mut TestAppContext, root: Option<PathBuf>) -> (WindowHandle<Root>, 
         view = Some(library.clone());
         Root::new(library, window, cx)
     });
-    (handle, view.unwrap())
+    let view = view.unwrap();
+    let events = Events::default();
+    let received = events.clone();
+    cx.update(|cx| cx.subscribe(&view, move |_, event, _| received.borrow_mut().push(event.clone())).detach());
+    (handle, view, events)
 }
 
 fn ui<R>(cx: &mut TestAppContext, handle: WindowHandle<Root>, action: impl FnOnce(&mut Window, &mut App) -> R) -> R {
@@ -56,16 +63,13 @@ fn ui<R>(cx: &mut TestAppContext, handle: WindowHandle<Root>, action: impl FnOnc
 }
 
 #[test]
-fn service_worker_uses_exact_tags_descendant_components_and_native_paths() {
+fn service_worker_uses_exact_tags_and_native_paths() {
     let folder = Folder::new();
-    let filter = Filter { text: "Café ship".into(), tags: vec!["#work".into(), "#rust".into()], folder: Some(PathBuf::from("Work")) };
-    let output = worker::run(Source::Scan(folder.0.clone()), &filter, &Progress::default()).unwrap();
-    assert_eq!(output.rows.len(), 1);
-    assert_eq!(output.rows[0].path, folder.note());
-    assert!(output.snapshot.folders().contains(&PathBuf::from("Work").join("Nested")));
-    let exact = Filter { tags: vec!["rust".into()], ..Filter::default() };
-    let output = worker::run(Source::Search(output.snapshot), &exact, &Progress::default()).unwrap();
+    let output = worker::run(Source::Scan(folder.0.clone()), &Filter::parse("Café ship #work #rust"), &Progress::default()).unwrap();
     assert_eq!(output.rows.len(), 2);
+    assert!(output.rows.iter().any(|row| row.path == folder.note() && row.relative == Path::new("Work").join("Nested").join("Café.MD")));
+    let output = worker::run(Source::Search(output.snapshot), &Filter::parse("#rust"), &Progress::default()).unwrap();
+    assert_eq!(output.rows.len(), 2, "#rust must not match #rusty");
     fs::write(folder.0.join("bad.md"), [0xff]).unwrap();
     assert!(worker::run(Source::Scan(folder.0.clone()), &Filter::default(), &Progress::default()).is_err());
     let progress = Progress::default();
@@ -74,34 +78,26 @@ fn service_worker_uses_exact_tags_descendant_components_and_native_paths() {
 }
 
 #[gpui_kit::test]
-fn kit_inputs_submit_all_words_and_exact_tags_and_note_enter_emits_native_path(cx: &mut TestAppContext) {
+fn one_search_box_filters_the_folder_tree_and_enter_opens_the_native_path(cx: &mut TestAppContext) {
     let folder = Folder::new();
-    let (handle, view) = open(cx, Some(folder.0.clone()));
-    let events = Rc::new(RefCell::new(Vec::new()));
-    let received = events.clone();
-    let _subscription = cx.update(|cx| cx.subscribe(&view, move |_, event, _| received.borrow_mut().push(event.clone())));
+    let (handle, view, events) = open(cx, Some(folder.0.clone()));
     cx.run_until_parked();
     ui(cx, handle, |window, app| {
-        view.update(app, |view, cx| {
-            assert_eq!(view.rows.len(), 3);
-            view.controls.query.focus(&mut GpuiContext { window, app: cx }).unwrap();
-        });
+        assert_eq!(view.read(app).rows.len(), 3);
+        view.update(app, |view, cx| view.command(ID_LIBRARY_SEARCH, window, cx));
         window.render_frame(app);
-        window.input("Café ship", app);
-        window.click("library-tags", app);
-        window.input("#work #rust", app);
-        window.press("enter", app);
+        window.input("Café ship #work #rust", app);
     });
     cx.run_until_parked();
     ui(cx, handle, |window, app| {
-        view.update(app, |view, cx| {
-            assert_eq!(view.rows.len(), 2);
-            view.controls.notes.focus(&mut GpuiContext { window, app: cx }).unwrap();
-        });
+        assert_eq!(view.read(app).rows.len(), 2);
+        view.update(app, |view, cx| view.panel.update(cx, |panel, cx| panel.focus(window, cx)));
         window.render_frame(app);
+        // Work, then Nested, then its note: folders come first and show open.
+        window.press("down", app);
+        window.press("down", app);
         window.press("down", app);
     });
-    cx.run_until_parked();
     assert!(events.borrow().is_empty(), "selection must not open a second editor");
     ui(cx, handle, |window, app| window.press("enter", app));
     cx.run_until_parked();
@@ -111,21 +107,19 @@ fn kit_inputs_submit_all_words_and_exact_tags_and_note_enter_emits_native_path(c
 #[gpui_kit::test]
 fn refresh_failure_and_late_cancel_never_publish_old_or_partial_rows(cx: &mut TestAppContext) {
     let folder = Folder::new();
-    let (handle, view) = open(cx, Some(folder.0.clone()));
+    let (handle, view, events) = open(cx, Some(folder.0.clone()));
     cx.run_until_parked();
     fs::write(folder.0.join("broken.md"), [0xff]).unwrap();
     ui(cx, handle, |window, app| {
         view.update(app, |view, cx| {
             view.command(ID_LIBRARY_REFRESH, window, cx);
-            assert!(view.rows.is_empty());
-            assert!(view.snapshot.is_none());
+            assert!(view.rows.is_empty() && view.snapshot.is_none());
         });
     });
     cx.run_until_parked();
     ui(cx, handle, |window, app| {
         view.update(app, |view, cx| {
-            assert!(view.rows.is_empty());
-            assert!(view.snapshot.is_none());
+            assert!(view.rows.is_empty() && view.snapshot.is_none());
             assert!(view.status.contains("broken.md"));
             let progress = view.jobs.begin();
             let output = worker::run(Source::Scan(folder.0.join("Work")), &Filter::default(), &progress).unwrap();
@@ -133,58 +127,24 @@ fn refresh_failure_and_late_cancel_never_publish_old_or_partial_rows(cx: &mut Te
             view.finish(&progress, Ok(output), window, cx);
             assert!(view.rows.is_empty());
             assert!(view.status.starts_with("Cancelled"));
+            view.command(ID_LIBRARY_OPEN, window, cx);
         });
-        window.render_frame(app);
-        assert_eq!(window.find(format!("library-command-{ID_LIBRARY_OPEN}")).disabled(), Some(true));
     });
+    assert!(matches!(events.borrow().as_slice(), [LibraryEvent::Error(_)]));
 }
 
 #[gpui_kit::test]
-fn kit_folder_selection_includes_descendants_and_all_folders_restores_root(cx: &mut TestAppContext) {
+fn the_empty_panel_offers_the_shared_folder_dialog_and_emits_the_unmodified_selection(cx: &mut TestAppContext) {
     let folder = Folder::new();
-    let (handle, view) = open(cx, Some(folder.0.clone()));
-    cx.run_until_parked();
-    ui(cx, handle, |window, app| {
-        view.update(app, |view, cx| view.controls.folders.focus(&mut GpuiContext { window, app: cx }).unwrap());
-        window.render_frame(app);
-        window.press("down", app);
-        window.press("down", app);
-        window.press("enter", app);
-    });
-    cx.run_until_parked();
-    ui(cx, handle, |window, app| {
-        view.update(app, |view, cx| {
-            assert_eq!(view.folder.as_deref(), Some(Path::new("Work")));
-            assert_eq!(view.rows.len(), 1);
-            view.controls.folders.focus(&mut GpuiContext { window, app: cx }).unwrap();
-        });
-        window.render_frame(app);
-        window.press("up", app);
-        window.press("enter", app);
-    });
-    cx.run_until_parked();
-    ui(cx, handle, |_, app| {
-        view.update(app, |view, _| {
-            assert!(view.folder.is_none());
-            assert_eq!(view.rows.len(), 3);
-        });
-    });
-}
-
-#[gpui_kit::test]
-fn kit_choose_folder_uses_shared_dialog_and_emits_the_unmodified_selection(cx: &mut TestAppContext) {
-    let folder = Folder::new();
-    let (handle, view) = open(cx, None);
-    let events = Rc::new(RefCell::new(Vec::new()));
-    let received = events.clone();
-    let _subscription = cx.update(|cx| cx.subscribe(&view, move |_, event, _| received.borrow_mut().push(event.clone())));
+    let (handle, view, events) = open(cx, None);
+    let offer = format!("personal-library-{ID_LIBRARY_FOLDER}-offer");
     ui(cx, handle, |window, app| {
         let keys = KeyMap::build(&[(ID_LIBRARY_FOLDER.to_string(), "Ctrl+Alt+Shift+PgDn".into())].into());
         assert_eq!(keys.problems(), []);
-        view.update(app, |view, cx| view.set_keymap(&keys, window, cx).unwrap());
+        view.update(app, |view, cx| view.set_keymap(&keys, cx));
         window.render_frame(app);
-        assert_eq!(window.find(format!("library-command-{ID_LIBRARY_FOLDER}")).label(), Some("Choose Folder... (Ctrl+Alt+Shift+PgDn)"));
-        window.click(format!("library-command-{ID_LIBRARY_FOLDER}"), app);
+        assert_eq!(window.find(offer.clone()).label(), Some("Choose Folder... (Ctrl+Alt+Shift+PgDn)"));
+        window.click(offer.clone(), app);
     });
     cx.run_until_parked();
     cx.simulate_path_prompt_response(|options| {
@@ -193,39 +153,5 @@ fn kit_choose_folder_uses_shared_dialog_and_emits_the_unmodified_selection(cx: &
     });
     cx.run_until_parked();
     assert_eq!(*events.borrow(), vec![LibraryEvent::RootSelected(folder.0.clone())]);
-    ui(cx, handle, |_, app| view.update(app, |view, _| assert_eq!(view.rows.len(), 3)));
-}
-
-#[gpui_kit::test]
-fn library_gives_notes_more_space_and_stacks_folders_and_filters_when_narrow(cx: &mut TestAppContext) {
-    use gpui_kit::{px, size};
-    let folder = Folder::new();
-    let (handle, view) = open(cx, Some(folder.0.clone()));
-    cx.run_until_parked();
-    for (width, stacked) in [(1024., false), (640., false), (480., true), (320., true)] {
-        cx.simulate_window_resize(handle.into(), size(px(width), px(700.)));
-        ui(cx, handle, |window, app| {
-            window.render_frame(app);
-            let bounds = window.find("personal-library").bounds();
-            let folders = window.find("library-folder-pane").bounds();
-            let notes = window.find("library-note-pane").bounds();
-            let query = window.find("library-query").bounds();
-            let tags = window.find("library-tags").bounds();
-            if stacked {
-                assert_eq!(folders.origin.x, notes.origin.x);
-                assert!(notes.origin.y >= folders.bottom() && notes.size.height > folders.size.height, "{folders:?} {notes:?}");
-                assert!(tags.origin.y >= query.bottom());
-            } else {
-                assert_eq!(folders.origin.y, notes.origin.y);
-                assert!(notes.origin.x >= folders.right() && notes.size.width > folders.size.width, "{folders:?} {notes:?}");
-                assert_eq!(tags.origin.y, query.origin.y);
-            }
-            for child in [folders, notes, query, tags] {
-                assert!(child.origin.x >= bounds.origin.x && child.right() <= bounds.right(), "{child:?} {bounds:?}");
-                assert!(child.size.width > px(0.) && child.size.height > px(0.), "{child:?}");
-                assert!(child.bottom() <= bounds.bottom(), "{child:?} {bounds:?}");
-            }
-            assert_eq!(view.read(app).rows.len(), 3);
-        });
-    }
+    ui(cx, handle, |_, app| assert_eq!(view.read(app).rows.len(), 3));
 }

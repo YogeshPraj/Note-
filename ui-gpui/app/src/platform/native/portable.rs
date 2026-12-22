@@ -45,6 +45,12 @@ pub(crate) struct TrayImage {
     pub rgba: Vec<u8>,
 }
 
+/// Lines one mouse-wheel notch scrolls.
+// shortcut: assumes GPUI reports one line per notch on macOS and Linux; read the desktop's setting if zoom steps feel off there.
+pub(crate) fn wheel_lines_per_notch() -> f32 {
+    1.0
+}
+
 /// The local date and time from the system; UTC when the system's `date` cannot run.
 pub(crate) fn local_time() -> DateTime {
     super::unix::local_time().unwrap_or_else(|| civil(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())))

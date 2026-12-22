@@ -34,7 +34,7 @@ fn idle() -> AtomicBool {
 fn progress_counts_searched_files_and_hits() {
     let tree = Tree::new("progress");
     tree.write("a.txt", b"needle\nneedle\n");
-    tree.write("sub\\b.txt", b"needle\n");
+    tree.write("sub/b.txt", b"needle\n");
     let progress = Progress::default();
     let outcome = run_with(&tree.query("needle"), &idle(), &progress).unwrap();
     assert_eq!(progress.files.load(Ordering::Relaxed), outcome.searched);
@@ -47,7 +47,7 @@ fn finds_hits_with_lines_honoring_filter_recursion_and_hidden() {
     tree.write("a.txt", b"one\nneedle here\n");
     tree.write("a.log", b"needle\n");
     tree.write(".hidden.txt", b"needle\n");
-    tree.write("sub\\b.txt", b"needle\n");
+    tree.write("sub/b.txt", b"needle\n");
     let mut query = tree.query("needle");
     query.filters = "*.txt".into();
     let all = run(&query, &idle()).unwrap();
@@ -99,4 +99,14 @@ fn hit_limit_marks_the_outcome_truncated() {
     let outcome = run(&tree.query("x"), &idle()).unwrap();
     assert_eq!(outcome.entries.len(), MAX_HITS);
     assert!(outcome.truncated);
+}
+
+#[test]
+fn a_folder_exclusion_skips_that_folder() {
+    let tree = Tree::new("exclude");
+    tree.write("a.txt", b"needle\n");
+    tree.write("sub/b.txt", b"needle\n");
+    let mut query = tree.query("needle");
+    query.filters = "*.txt;!\\sub".into();
+    assert_eq!(run(&query, &idle()).unwrap().entries.len(), 1);
 }

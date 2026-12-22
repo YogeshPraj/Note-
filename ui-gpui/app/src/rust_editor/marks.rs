@@ -184,6 +184,11 @@ impl Editor {
         cx.notify();
     }
 
+    /// The Mark highlights shown now, for Copy Marked Text and for adding marks to them.
+    pub(crate) fn marked_ranges(&self) -> Vec<std::ops::Range<usize>> {
+        self.search_marks().to_vec()
+    }
+
     /// Search highlights valid for the current revision.
     pub(super) fn search_marks(&self) -> &[std::ops::Range<usize>] {
         if self.state.marks.0 == self.model.revision() { &self.state.marks.1 } else { &[] }

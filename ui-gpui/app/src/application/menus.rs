@@ -103,7 +103,9 @@ pub(super) fn entries(menu: &MenuSpec, keys: &KeyMap, enabled: &impl Fn(usize) -
 
 fn effective_label(id: usize, label: &str, keys: &KeyMap) -> String {
     let name = label.split_once('\t').map_or(label, |(name, _)| name);
-    keys.chord(id).map_or_else(|| name.into(), |chord| format!("{name}\t{}", notepp_core::shortcuts::format(&chord)))
+    keys.chord(id)
+        .filter(|chord| !crate::commands::shadowed(keys, *chord))
+        .map_or_else(|| name.into(), |chord| format!("{name}\t{}", notepp_core::shortcuts::format(&chord)))
 }
 
 pub(super) fn containing(menu: &MenuSpec, command: usize) -> Option<&MenuSpec> {

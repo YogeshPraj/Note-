@@ -5,11 +5,11 @@ use super::{
 use crate::contract::error::{Result, UiError};
 use gpui::component::{
     IndexPath,
-    input::{InputEvent, InputState},
+    input::{InputEvent, InputState, NumberStep},
     select::{SelectEvent, SelectState},
     setting::{SelectIndex, SettingsState},
 };
-use gpui::{AppContext, Context, Window};
+use gpui::{AppContext, Context, Entity, Window};
 use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
@@ -93,8 +93,15 @@ impl Settings {
                 custom: None,
             };
             match &row.control {
-                Control::Text(text) => self.mount_input(&mut live, key, text, window, cx),
-                Control::Number { value, .. } => self.mount_input(&mut live, key, &value.to_string(), window, cx),
+                Control::Text(text) => drop(self.mount_input(&mut live, key, text, window, cx)),
+                Control::Number { value, min, max } => {
+                    let bound = |value: i64| i32::try_from(value).ok().map(f64::from);
+                    self.mount_input(&mut live, key, &value.to_string(), window, cx).update(cx, |input, cx| {
+                        input.set_step(NumberStep::from(1.0), window, cx);
+                        input.set_min(bound(*min), window, cx);
+                        input.set_max(bound(*max), window, cx);
+                    });
+                }
                 Control::Dropdown { options, selected } => self.mount_select(&mut live, key, options, *selected, window, cx),
                 Control::Custom(custom) => {
                     let weak = cx.entity().downgrade();
@@ -111,7 +118,7 @@ impl Settings {
         }
     }
 
-    fn mount_input(&mut self, live: &mut LiveRow, key: &'static str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn mount_input(&mut self, live: &mut LiveRow, key: &'static str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
         let input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
             input.set_value(text.to_owned(), window, cx);
@@ -125,7 +132,8 @@ impl Settings {
                 settings.sync_control(key, window, cx);
             }
         }));
-        live.input = Some(input);
+        live.input = Some(input.clone());
+        input
     }
 
     fn mount_select(&mut self, live: &mut LiveRow, key: &'static str, options: &[String], selected: usize, window: &mut Window, cx: &mut Context<Self>) {

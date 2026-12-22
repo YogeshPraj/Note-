@@ -1,7 +1,6 @@
 /// Settings rows with a real effect.
 const OFFERED: &[&str] = &[
     "font",
-    "font_family",
     "font_size",
     "tab",
     "spaces",

@@ -23,7 +23,9 @@ impl Render for ControlView {
                 .track_focus(&self.focus)
                 .on_click(cx.listener(|view, _, _, cx| view.activate(cx)))
                 .into_any_element(),
-            Kind::Input(state) => Input::new(state).id(self.id.clone()).aria_label(self.name.clone()).disabled(!self.enabled).into_any_element(),
+            Kind::Input(state) => {
+                Input::new(state).cleanable(true).id(self.id.clone()).aria_label(self.name.clone()).disabled(!self.enabled).into_any_element()
+            }
             Kind::Toggle(checked) => self.toggle(*checked, window, cx),
             Kind::List(state) => self.list(state, cx),
         }
@@ -73,6 +75,7 @@ impl ControlView {
                 range
                     .map(|index| {
                         ListItem::new(("row", index))
+                            .text_sm()
                             .disabled(true)
                             .selected(selected.is_some_and(|selected| selected.row == index))
                             .accessibility_label(rows[index].clone())

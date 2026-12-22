@@ -10,6 +10,7 @@ mod decorate;
 mod draw;
 mod fold;
 mod format;
+mod gestures;
 mod highlight;
 mod input;
 pub(crate) mod limits;
@@ -26,6 +27,7 @@ mod tests;
 
 pub(crate) use column_insert::ColumnFill;
 pub(crate) use commands::{command_ids, handles, is_language};
+pub(crate) use gestures::CONTEXT as KEY_CONTEXT;
 use gpui_kit::component::ActiveTheme as _;
 pub(crate) use limits::check_document;
 
@@ -59,7 +61,6 @@ pub(crate) struct Editor {
     settings: Settings,
     busy: bool,
     last_revision: u64,
-    search: Option<gpui_kit::Entity<crate::application::search::SearchView>>,
     preview: Option<gpui_kit::Entity<crate::preview::Preview>>,
     preview_max: bool,
     /// Settings changed since the surface last took them.
@@ -77,6 +78,7 @@ impl EventEmitter<EditorEvent> for Editor {}
 
 impl Editor {
     pub(crate) fn new(text: &str, settings: &Settings, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        gestures::bind_once(cx);
         let bridge = bridge::Bridge::new(text, settings, window, cx);
         let focus = gpui_kit::Focusable::focus_handle(bridge.state.read(cx), cx);
         let marks = decorate::Marks::new(&bridge.state, cx);
@@ -88,7 +90,6 @@ impl Editor {
             settings: settings.clone(),
             busy: false,
             last_revision: 0,
-            search: None,
             preview: None,
             preview_max: false,
             surface_stale: false,
@@ -112,9 +113,16 @@ impl Editor {
         cx.notify();
     }
 
-    pub(crate) fn show_search(&mut self, search: Option<gpui_kit::Entity<crate::application::search::SearchView>>, cx: &mut Context<Self>) {
-        self.search = search;
+    /// Notepad++ keeps the found text highlighted while the Find panel (`focus`) has the keyboard.
+    pub(crate) fn set_search_focus(&mut self, focus: Option<gpui_kit::FocusHandle>, cx: &mut Context<Self>) {
+        self.bridge.state.update(cx, |state, cx| state.set_selection_focus(focus, cx));
         cx.notify();
+    }
+
+    /// Whether the editor draws its selection now: it has focus, or the Find bar it shows does.
+    #[cfg(test)]
+    pub(crate) fn selection_shown(&self, window: &gpui_kit::Window, cx: &gpui_kit::App) -> bool {
+        self.bridge.state.read(cx).has_selection_focus(window, cx)
     }
 
     /// A click in the editor after one in the preview: the browser still holds the keyboard until it is handed back.
@@ -245,6 +253,8 @@ impl Render for Editor {
         if std::mem::take(&mut self.surface_stale) {
             self.configure_surface(window, cx);
         }
+        let text_size = px(f32::from(notepp_core::num::to_u16(self.settings.font_size.clamp(1, 96))) * 96.0 / 72.0
+            + f32::from(i16::try_from(self.state.zoom).unwrap_or_default()));
         let editor = div()
             .size_full()
             .min_h_0()
@@ -252,9 +262,9 @@ impl Render for Editor {
             .font_family(self.settings.font.clone())
             .when_some(cx.theme().highlight_theme.style.editor_background, gpui_kit::Styled::bg)
             .when_some(cx.theme().highlight_theme.style.editor_foreground, gpui_kit::Styled::text_color)
-            .text_size(px(f32::from(notepp_core::num::to_u16(self.settings.font_size.clamp(1, 96))) * 96.0 / 72.0
-                + f32::from(i16::try_from(self.state.zoom).unwrap_or_default())))
+            .text_size(text_size)
             .on_action(cx.listener(|editor, command: &crate::commands::CoreCommand, window, cx| editor.command(command.0, window, cx)))
+            .on_action(cx.listener(|editor, scroll: &gestures::ScrollLine, _, cx| editor.scroll_line(scroll.0, cx)))
             // One undo history, the model's (every keystroke reaches it): the surface's own Undo and Redo keys run it.
             .capture_action(cx.listener(|editor, _: &gpui_kit::component::input::Undo, window, cx| {
                 cx.stop_propagation();
@@ -267,14 +277,31 @@ impl Render for Editor {
             // Before the surface sees the click: a browser that took the keyboard (the preview) must hand it back.
             .capture_any_mouse_down(cx.listener(|editor, event, _, cx| {
                 editor.take_keyboard_from_preview(cx);
+                editor.ctrl_click_starts(event, cx);
                 Self::context_menu(event, cx);
             }))
+            .capture_any_mouse_up(cx.listener(|editor, _, _, cx| editor.ctrl_click_ends(cx)))
             .capture_key_down(cx.listener(Self::key_down))
             .relative()
-            .child(gpui_kit::component::input::Editor::new(&self.bridge.state).h_full().bordered(false))
+            // Kit's editor sets its own code font and size, so Note++'s font, size and zoom go on it, not only on this box.
+            .child(
+                gpui_kit::component::input::Editor::new(&self.bridge.state)
+                    .h_full()
+                    .bordered(false)
+                    .font_family(self.settings.font.clone())
+                    .text_size(text_size),
+            )
+            .child({
+                let entity = cx.entity();
+                gpui_kit::canvas(|_, _, _| (), move |bounds, (), window, cx| entity.update(cx, |_, cx| Self::listen_for_zoom(bounds, window, cx)))
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+            })
             .children(self.edge_guide(window, cx))
             .children(self.completion_overlay(cx));
-        div().size_full().flex().flex_col().children(self.search.iter().cloned()).child(
+        div().size_full().flex().flex_col().child(
             div()
                 .flex_1()
                 .min_h_0()

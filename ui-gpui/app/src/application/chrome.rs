@@ -97,7 +97,7 @@ impl Application {
                     format!("{}{} - Note++", if media.dirty() { "*" } else { "" }, media.title())
                 }
                 Page::Compare(view) => format!("{} - Note++", view.read(cx).title()),
-                _ => format!("{} - Note++", page.title()),
+                Page::Preferences(_) => format!("{} - Note++", page.title()),
             },
         );
         if self.last_title == title {
@@ -144,9 +144,7 @@ impl Application {
                     Page::Document(doc) => chrome.set_content(doc.editor.clone(), cx),
                     Page::Media(view) => chrome.set_content(view.clone(), cx),
                     Page::Compare(view) => chrome.set_content(view.clone(), cx),
-                    Page::Library(view) => chrome.set_content(view.clone(), cx),
                     Page::Preferences(view) => chrome.set_content(view.clone(), cx),
-                    Page::Palette(view) => chrome.set_content(view.clone(), cx),
                 }
             }
             Ok::<(), notepp_ui_gpui::contract::error::UiError>(())
@@ -186,7 +184,7 @@ impl Application {
                 }
             }
             Page::Compare(view) => Tab { title: view.read(cx).title().into(), dirty: false, badge: None, pinned: false, color: None, level: 0, beside: false },
-            _ => Tab { title: page.title().into(), dirty: false, badge: None, pinned: false, color: None, level: 0, beside: false },
+            Page::Preferences(_) => Tab { title: page.title().into(), dirty: false, badge: None, pinned: false, color: None, level: 0, beside: false },
         }
     }
 
@@ -217,6 +215,8 @@ impl Application {
         match id {
             c::ID_THEME => Some(self.dark),
             c::ID_PREVIEW => Some(self.preview.enabled),
+            c::ID_MD_TOOLBAR => Some(self.settings.md_toolbar),
+            c::ID_LIBRARY => Some(self.library.is_some()),
             c::ID_ENC_TOGGLE => self.document().map(|doc| doc.meta.protected),
             c::ID_READONLY => self.document().map(|doc| doc.editor.read(cx).model.is_read_only()),
             id if (c::ID_ENGINE_BASE..c::ID_ENGINE_BASE + notepp_core::edit::SEARCH_ENGINES.len()).contains(&id) => {
@@ -284,21 +284,19 @@ impl Application {
 }
 
 impl Page {
-    fn title(&self) -> &'static str {
+    pub(super) fn title(&self) -> &'static str {
         match self {
             Self::Document(_) => "Document",
             Self::Media(_) => "Media",
             Self::Compare(_) => "Compare",
-            Self::Library(_) => "Personal Library",
             Self::Preferences(_) => "Preferences",
-            Self::Palette(_) => "Command palette",
         }
     }
 }
 
 /// `path` with the system's own separators throughout.
 fn shown_path(path: &std::path::Path) -> String {
-    path.components().collect::<std::path::PathBuf>().display().to_string()
+    notepp_core::library::plain(path.components().collect()).display().to_string()
 }
 
 pub(super) fn label(id: usize, keys: &KeyMap) -> String {

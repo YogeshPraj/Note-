@@ -88,16 +88,6 @@ impl Form {
     }
 
     /// # Errors
-    /// Returns invalid input when the field is not a password.
-    pub fn set_masked(&mut self, id: usize, masked: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        if self.field(id)?.ctl.kind != Kind::Password {
-            return Err(UiError::InvalidInput("This field is not a password"));
-        }
-        self.input(id)?.update(cx, |input, cx| input.set_masked(masked, window, cx));
-        Ok(())
-    }
-
-    /// # Errors
     /// Returns invalid input when the control is not a toggle.
     pub fn checked(&self, id: usize) -> Result<bool> {
         let field = self.field(id)?;

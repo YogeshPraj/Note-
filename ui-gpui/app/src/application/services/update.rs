@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-pub(super) const RELEASES_URL: &str = "https://github.com/YogeshPraj/Note-/releases/latest";
+pub(super) const RELEASES_URL: &str = "https://github.com/YogeshPraj/Note-preview/releases/latest";
 const FIRST_CHECK: Duration = Duration::from_secs(10);
 const RECHECK: Duration = Duration::from_hours(6);
 

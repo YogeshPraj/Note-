@@ -67,8 +67,8 @@ write_marker() {
 
 verify_inputs
 [ ! -e "$out" ] || fail "output $out already exists; this script never deletes or replaces it. Remove it yourself or set OUT_DIR elsewhere."
-version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/ui-gpui/app/Cargo.toml" | head -n1)"
-[ -n "$version" ] || fail "no version in ui-gpui/app/Cargo.toml"
+version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -n1)"
+[ -n "$version" ] || fail "no version in Cargo.toml"
 count="$(runtime_files | wc -l | tr -d ' ')"
 if [ $dry -eq 1 ]; then
   echo "Dry run passed: $count runtime assets verified for notepp-gpui $version; output would be $out"

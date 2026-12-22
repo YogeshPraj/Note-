@@ -33,6 +33,10 @@
 
 ## About
 
+> **Status:** the next Note++ is a GPUI adapter (`ui-gpui/`) over the same portable core. It is in private preview: its
+> releases are published to a private repository and only its owner can download and update them. The wxWidgets 2.x
+> releases below stay available here until the GPUI app is made public.
+
 **Note++ 2.0** is a native desktop editor: quick to start, light on memory, and familiar from the first minute. The editing core is [Scintilla](https://www.scintilla.org/) with [Lexilla](https://www.scintilla.org/Lexilla.html) lexers, kept separate from the platform layer (`crates/core` is portable; one wxWidgets shell in `wx/` targets Windows, macOS and Linux behind a `Platform` trait). Menus, tabs and dialogs are native, with previews, the whiteboard and the compare view in the system WebView.
 
 **Platforms:** Windows 10/11 (64-bit), macOS (Apple Silicon) and Linux (64-bit). Windows is the tested, supported build. The macOS and Linux builds are new in 2.0.2 and **experimental**: they are built from the same code but have had far less testing, so expect rough edges and please [report them](https://github.com/YogeshPraj/Note-/issues/new).
@@ -111,7 +115,9 @@ Updates: Windows installs update themselves (see Updates above). On macOS and Li
 
 ## Build from source
 
-The portable core (`crates/core`) builds and tests anywhere: `cargo test`. The app is the wxWidgets shell in `wx/`, a separate Cargo workspace. wxWidgets itself is built from source the first time (10 to 20 minutes, then cached).
+The portable core (`crates/core`) builds and tests anywhere: `cargo test`. Two adapters sit on it, each a separate Cargo
+workspace: the GPUI adapter in `ui-gpui/` (the one released) and the wxWidgets adapter in `wx/` (built and tested, not
+released; wxWidgets itself is built from source the first time, 10 to 20 minutes, then cached).
 
 First, on every system, fetch the web assets the repository does not store (Node.js 18+; Mermaid and Excalidraw are built in `whiteboard/`):
 
@@ -122,37 +128,25 @@ node scripts/setup-assets.js
 **Windows**: [Rust](https://rustup.rs/) with the `stable-x86_64-pc-windows-gnu` toolchain (pinned in `rust-toolchain.toml`), MinGW-w64 with the UCRT runtime including CMake and Ninja (`winget install BrechtSanders.WinLibs.POSIX.UCRT`), and LLVM for `libclang`. See [`wx/README.md`](wx/README.md) for the environment variables.
 
 ```powershell
-cd wx
-cargo run -p notepp-wx
+cd ui-gpui; cargo run -p notepp-gpui   # the GPUI adapter (from the repository root)
+cd wx; cargo run -p notepp-wx          # the wxWidgets adapter (from the repository root)
 ```
 
-**Linux** (Debian/Ubuntu):
-
-```sh
-sudo apt install build-essential cmake ninja-build pkg-config libclang-dev libgtk-3-dev libwebkit2gtk-4.1-dev libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-dev libx11-dev
-cd wx && RUSTUP_TOOLCHAIN=stable cargo run -p notepp-wx
-```
-
-**macOS**: Xcode command-line tools and `brew install cmake ninja`, then `cd wx && RUSTUP_TOOLCHAIN=stable cargo run -p notepp-wx`. (`RUSTUP_TOOLCHAIN=stable` overrides the Windows toolchain pinned in the repository.)
+**Linux and macOS**: `RUSTUP_TOOLCHAIN=stable` overrides the Windows toolchain pinned in the repository. The packages each adapter needs are listed in [`build.yml`](.github/workflows/build.yml) (the `gpui` job for `ui-gpui/`) and [`wx/README.md`](wx/README.md).
 
 Native crashes on Windows are written to `%APPDATA%\notepp\crash.log`.
 
 ## Releases
 
-Every push and pull request is built and tested by GitHub Actions ([`build.yml`](.github/workflows/build.yml)). Pushing a tag `vX.Y.Z` that matches the version in `Cargo.toml` publishes a GitHub release:
-
-- Windows (built first, publishes the release): `NotePP-Setup-X.Y.Z.exe` (installer, NSIS), `NotePP-windows-x64.zip` and its `.sha256` (portable folder; the in-app updater reads this pair), and `latest.yml` (manifest for the 1.x updater).
-- macOS and Linux (experimental, added when their build succeeds): `NotePP-macos-arm64.zip` and `NotePP-linux-x64.tar.gz`, each with a `.sha256`.
+Every push and pull request builds and tests the core and both adapters ([`build.yml`](.github/workflows/build.yml)). Only the GPUI adapter is released, for Windows, and only from the private preview repository: a tag `vX.Y.Z` there that matches the version in `Cargo.toml` publishes `NotePP-GPUI-Setup-X.Y.Z.exe` (installer) and `NotePP-GPUI-windows-x64.zip` with its `.sha256` and `.sha256.sig` (what the in-app updater downloads). The updater reads that repository with a GitHub token: `NOTEPP_UPDATE_TOKEN`, or the sign-in of the GitHub CLI (`gh auth login`).
 
 To build the Windows files locally (after the setup above):
 
 ```powershell
-powershell -File scripts\package.ps1    # builds dist\NotePP
-powershell -File scripts\release.ps1    # dist\release\NotePP-windows-x64.zip + .sha256
-powershell -File scripts\installer.ps1  # dist\release\NotePP-Setup-X.Y.Z.exe + latest.yml (needs NSIS: winget install NSIS.NSIS)
+powershell -File scripts\package-gpui.ps1   # builds dist\NotePP-GPUI
+powershell -File scripts\release.ps1        # dist\release\NotePP-GPUI-windows-x64.zip + .sha256
 ```
 
-On macOS or Linux, after `cargo build -p notepp-wx --release` in `wx/`: `bash scripts/package-unix.sh macos-arm64` (or `linux-x64`).
 ## Project layout
 
 ```

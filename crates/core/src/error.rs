@@ -109,6 +109,8 @@ pub enum Error {
     UpdateAnswerUnreadable,
     #[error("{0}")]
     Github(String),
+    #[error("Preview updates need a GitHub sign-in that can read the preview repository: run `gh auth login`, or set NOTEPP_UPDATE_TOKEN.")]
+    UpdateNeedsSignIn,
     #[error("Could not reach GitHub: {0}")]
     GithubUnreachable(String),
     #[error("Could not read GitHub's answer: {0}")]

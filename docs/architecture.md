@@ -6,7 +6,8 @@ before any non-trivial change.
 
 ## Crates
 
-Three Cargo workspaces keep the portable core, shipping wx build and optional GPUI application/adapter independently buildable.
+Three Cargo workspaces keep the portable core, the wx adapter (built and tested, not released) and the GPUI
+application/adapter (the released preview) independently buildable.
 The Windows native workspaces use the GNU Rust target and MinGW; wx also needs libclang.
 
 ```

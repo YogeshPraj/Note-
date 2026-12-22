@@ -55,8 +55,9 @@ function Assert-Inputs {
 }
 
 function Get-Version {
-    $match = Select-String -Path (Join-Path $gpui 'app\Cargo.toml') -Pattern '^version = "(.*)"' | Select-Object -First 1
-    if (-not $match) { throw 'No version in ui-gpui\app\Cargo.toml' }
+    # The app reports the core's version (update::VERSION), so the package and the release tag use it too.
+    $match = Select-String -Path (Join-Path $proj 'Cargo.toml') -Pattern '^version = "(.*)"' | Select-Object -First 1
+    if (-not $match) { throw 'No version in Cargo.toml' }
     $match.Matches.Groups[1].Value
 }
 

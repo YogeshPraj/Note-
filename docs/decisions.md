@@ -282,3 +282,18 @@ Open, Save, Choose Folder, color and font requests open the operating system's o
 - `list_tabs` gives a readable text tab's `language`, as the wx app does.
 - Pin, colour, dock and the Find panel options stay user-side: agents reach them only through `run_command`, under the
   same command policy as the wx app.
+
+## Repository cleanup and preview releases (2026-12-22)
+
+- Kept: `crates/core`, `crates/ui-contract`, `ui-gpui` (GPUI adapter), `wx` (wx adapter), `vendor`, `assets`,
+  `whiteboard`. Removed: `old-src` (1.x Electron app), `spike/winui`, `features/` (1.x notes), `docs/winui3-plan.md`.
+  Old branches are `archive/*` tags (`gpui-interface`, `native-port`, `wx-port`, `old-win-rust`, `agents-fix-list`).
+- The bundled web assets are built in `whiteboard/` (`build.cjs`, a lock file with only Excalidraw, Mermaid, React and
+  esbuild at the versions the old lock pinned). No dependency was added; the rest of the 1.x packages are gone.
+- Only the GPUI adapter is released, for Windows, from the private repository `YogeshPraj/Note-preview`; the release
+  steps run only there (`github.repository` guard). wx is built and tested on every push and never published.
+- The updater reads that repository through the API with a token: `NOTEPP_UPDATE_TOKEN`, else `gh auth token`. The app
+  stores no token; ureq drops `Authorization` on the redirect to GitHub's storage host. Without a token a check says
+  how to sign in. Assets are `NotePP-GPUI-windows-x64.zip` (+ `.sha256`, `.sha256.sig`, same Ed25519 key) holding
+  `notepp-gpui.exe`. The package, the tag and the app all use the root `Cargo.toml` version.
+- Installed wx 2.x copies keep updating from the public repository's old releases; they never see preview builds.

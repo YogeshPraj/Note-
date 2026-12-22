@@ -18,7 +18,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # ---------------------------------------------------------------- Windows (supported; publishes the release)
+  # ---------------------------------------------------------------- Windows
+  # Builds and tests the core and both adapters on every push. Only the GPUI adapter is released, and only from the
+  # private preview repository (a v* tag pushed there): the in-app updater reads releases from that repository alone.
   windows:
     name: Windows x64
     runs-on: windows-latest
@@ -75,7 +77,8 @@ jobs:
             ~/.cargo/git
             target
             wx/target
-          key: cargo-windows-${{ hashFiles('Cargo.lock', 'wx/Cargo.lock', 'rust-toolchain.toml', 'vendor/wxdragon-sys/build.rs', 'wx/.cargo/config.toml') }}
+            ui-gpui/target
+          key: cargo-windows-${{ hashFiles('Cargo.lock', 'wx/Cargo.lock', 'ui-gpui/Cargo.lock', 'rust-toolchain.toml', 'vendor/wxdragon-sys/build.rs', 'wx/.cargo/config.toml') }}
           restore-keys: cargo-windows-
 
       - name: Assets (Mermaid, whiteboard)
@@ -87,50 +90,63 @@ jobs:
       - name: Test (whiteboard tree)
         run: node --test whiteboard/tree/model.test.js whiteboard/agent/shapes.test.js assets/imageagent.test.js
 
-      - name: Package
-        run: ./scripts/package.ps1
+      - name: Test (wx adapter, not released)
+        working-directory: wx
+        run: cargo test --locked
+
+      - name: Test (GPUI adapter)
+        working-directory: ui-gpui
+        run: cargo test --locked
+
+      - name: Package (GPUI)
+        run: ./scripts/package-gpui.ps1
 
       - name: Release files (zip + checksum)
         run: ./scripts/release.ps1
 
-      - name: Installer + update manifest (latest.yml)
-        run: ./scripts/installer.ps1
+      - name: Installer (GPUI)
+        run: |
+          $ver = (Select-String Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis) { $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          & $makensis /V2 "/DVERSION=$ver" "/DAPP_DIR=$pwd\dist\NotePP-GPUI" "/DOUT_FILE=$pwd\dist\release\NotePP-GPUI-Setup-$ver.exe" installer\NotePP-GPUI.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'makensis failed' }
 
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
-          name: NotePP-windows-x64
+          name: NotePP-GPUI-windows-x64
           path: dist/release/*
           if-no-files-found: error
 
       - name: Tag matches the version in Cargo.toml
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'YogeshPraj/Note-preview'
         run: |
           $ver = (Select-String Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           $tag = "${{ github.ref_name }}".TrimStart('v')
           if ($ver -ne $tag) { throw "Tag ${{ github.ref_name }} does not match version $ver in Cargo.toml" }
 
       - name: Sign the update
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'YogeshPraj/Note-preview'
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           $ver = "${{ github.ref_name }}".TrimStart('v')
-          cargo run --locked -p notepp-core --example update_key -- sign $ver dist/release/NotePP-windows-x64.zip.sha256 dist/release/NotePP-windows-x64.zip.sha256.sig
+          cargo run --locked -p notepp-core --example update_key -- sign $ver dist/release/NotePP-GPUI-windows-x64.zip.sha256 dist/release/NotePP-GPUI-windows-x64.zip.sha256.sig
           if ($LASTEXITCODE -ne 0) { throw 'Signing the update failed' }
 
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish release (preview repository only)
+        if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'YogeshPraj/Note-preview'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
           $ver = $tag.TrimStart('v')
-          # zip + checksum + signature: the in-app updater; installer + latest.yml: the updater of the 1.x app
-          $files = @('dist/release/NotePP-windows-x64.zip', 'dist/release/NotePP-windows-x64.zip.sha256', 'dist/release/NotePP-windows-x64.zip.sha256.sig', "dist/release/NotePP-Setup-$ver.exe", 'dist/release/latest.yml')
+          # zip + checksum + signature: the in-app updater; the installer: a first install
+          $files = @('dist/release/NotePP-GPUI-windows-x64.zip', 'dist/release/NotePP-GPUI-windows-x64.zip.sha256', 'dist/release/NotePP-GPUI-windows-x64.zip.sha256.sig', "dist/release/NotePP-GPUI-Setup-$ver.exe")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --title "Note++ $ver" --generate-notes $files
+            gh release create $tag --title "Note++ $ver (preview)" --generate-notes $files
           } else {
             gh release upload $tag $files --clobber
           }
@@ -166,8 +182,8 @@ jobs:
         run: cargo audit
 
   # ---------------------------------------------------------------- GPUI flavour on macOS and Linux
-  # The GPUI application is built and tested on every push, so those platforms are known to compile. It is not yet
-  # packaged or released; a failure here never blocks the Windows release.
+  # The GPUI application is built and tested on every push, so those platforms are known to compile. It is not
+  # packaged or released there yet; a failure here never blocks the Windows release.
   gpui:
     name: GPUI ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -224,94 +240,3 @@ jobs:
           else
             cargo test --locked
           fi
-
-  # ---------------------------------------------------------------- Linux and macOS (experimental)
-  # Built by the same wxWidgets shell, but not yet tested on those systems. A failure here never blocks the
-  # Windows release; the files are added to the release when the build works.
-  unix:
-    name: ${{ matrix.name }} (experimental)
-    needs: windows
-    # On tags, and on a manual run (to try these builds without publishing anything).
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    continue-on-error: true
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Linux x64, os: ubuntu-22.04, target: linux-x64 }
-          - { name: macOS Apple Silicon, os: macos-15, target: macos-arm64 }
-    env:
-      # rust-toolchain.toml pins the Windows toolchain; use the host one here.
-      RUSTUP_TOOLCHAIN: stable
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Linux packages
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build pkg-config libclang-dev \
-            libgtk-3-dev libwebkit2gtk-4.1-dev libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-dev libx11-dev \
-            xvfb xauth dbus-x11
-
-      - name: macOS packages
-        if: runner.os == 'macOS'
-        run: brew install cmake ninja
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustc --version
-
-      - name: Install Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: whiteboard/package-lock.json
-
-      - name: Cache Cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            wx/target
-          key: cargo-${{ matrix.target }}-${{ hashFiles('wx/Cargo.lock', 'vendor/wxdragon-sys/build.rs') }}
-          restore-keys: cargo-${{ matrix.target }}-
-
-      - name: Assets (Mermaid, whiteboard)
-        run: node scripts/setup-assets.js
-
-      - name: Build
-        working-directory: wx
-        run: cargo build -p notepp-wx --release --locked
-
-      - name: Package
-        run: bash scripts/package-unix.sh ${{ matrix.target }}
-
-      # The package must open its window and load a web page; one that cannot is not published.
-      - name: Start check
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- bash scripts/start-check.sh ${{ matrix.target }}
-          else
-            bash scripts/start-check.sh ${{ matrix.target }}
-          fi
-
-      - name: Upload build
-        uses: actions/upload-artifact@v4
-        with:
-          name: NotePP-${{ matrix.target }}
-          path: dist/release/*
-          if-no-files-found: error
-
-      - name: Add to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" dist/release/NotePP-${{ matrix.target }}.* --clobber

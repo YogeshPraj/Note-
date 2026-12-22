@@ -1,9 +1,10 @@
 //! Auto-update for the native app: ask GitHub whether a newer release exists, download it in the
 //! background, check it, unpack it next to nothing else, and swap it in on the user's click.
 //!
-//! Releases of this app are tagged `vX.Y.Z`. Older releases of the previous app have no zip
-//! asset and are ignored. A release carries three assets: `NotePP-windows-x64.zip`,
-//! `NotePP-windows-x64.zip.sha256` (the hex digest) and `NotePP-windows-x64.zip.sha256.sig`.
+//! Releases of the GPUI app are tagged `vX.Y.Z` in the private preview repository, so only an account that can read
+//! it gets them: the request carries a GitHub token (`NOTEPP_UPDATE_TOKEN`, else the one `gh auth token` gives).
+//! A release carries three assets: `NotePP-GPUI-windows-x64.zip`,
+//! `NotePP-GPUI-windows-x64.zip.sha256` (the hex digest) and `NotePP-GPUI-windows-x64.zip.sha256.sig`.
 //! The last is an Ed25519 signature over the version and the digest file, made with the key that
 //! only the release build holds (`examples/update_key.rs`). The program is not code-signed, so this
 //! is what stands between a taken-over release page and every installed copy: the download is only
@@ -21,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const RELEASES_API: &str = "https://api.github.com/repos/YogeshPraj/Note-/releases?per_page=30";
+const RELEASES_API: &str = "https://api.github.com/repos/YogeshPraj/Note-preview/releases?per_page=30";
 const TAG_PREFIX: &str = "v";
 const NEW_ISSUE: &str = "https://github.com/YogeshPraj/Note-/issues/new";
 
@@ -31,16 +32,16 @@ pub fn issue_url(os: &str, build: &str) -> String {
         format!("**Version:** {VERSION} ({build} build)\n**System:** {os}\n\n**What happened**\n\n\n**What I expected**\n\n\n**Steps to reproduce**\n1. \n");
     format!("{NEW_ISSUE}?body={}", crate::edit::url_encode(&body).replace('+', "%20"))
 }
-pub const ASSET: &str = "NotePP-windows-x64.zip";
-/// Every update file comes from this repository's releases.
-const DOWNLOADS: &str = "https://github.com/YogeshPraj/Note-/releases/download/";
+pub const ASSET: &str = "NotePP-GPUI-windows-x64.zip";
+/// Every update file comes from the preview repository's release assets, fetched through the API so a token works.
+const ASSETS: &str = "https://api.github.com/repos/YogeshPraj/Note-preview/releases/assets/";
 /// The public half of the release key. Changing it stops installed copies from accepting what the new key signs.
 const UPDATE_KEY: [u8; 32] = [
     0xbe, 0xa0, 0xcf, 0x4d, 0xfa, 0x7c, 0x6e, 0x96, 0x1c, 0x0d, 0x7e, 0x11, 0xac, 0x5d, 0x3e, 0xcc, 0x08, 0xeb, 0x89, 0xe8, 0xca, 0xe0, 0x61, 0x0e, 0xc8, 0x17,
     0xf6, 0xcf, 0xde, 0x19, 0x43, 0xf8,
 ];
 /// The program inside the archive; an archive without it is refused.
-const EXE: &str = "notepp.exe";
+const EXE: &str = "notepp-gpui.exe";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Release {
@@ -77,8 +78,8 @@ pub fn pick_release(json: &str, current: &str) -> Result<Option<Release>, Error>
             continue;
         }
         let asset = |name: &str| {
-            let url = r["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name))?["browser_download_url"].as_str()?;
-            url.starts_with(DOWNLOADS).then(|| url.to_string())
+            let url = r["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name))?["url"].as_str()?;
+            url.starts_with(ASSETS).then(|| url.to_string())
         };
         let (Some(zip_url), Some(sha_url), Some(sig_url)) = (asset(ASSET), asset(&format!("{ASSET}.sha256")), asset(&format!("{ASSET}.sha256.sig"))) else {
             continue;
@@ -99,14 +100,36 @@ fn api_url() -> String {
     std::env::var("NOTEPP_UPDATE_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| RELEASES_API.to_string())
 }
 
+/// The GitHub token that can read the preview repository: `NOTEPP_UPDATE_TOKEN`, else the GitHub CLI's sign-in.
+/// The app never stores it.
+fn token() -> Option<String> {
+    let set = std::env::var("NOTEPP_UPDATE_TOKEN").ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    set.or_else(|| {
+        let mut gh = std::process::Command::new("gh");
+        gh.args(["auth", "token"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            gh.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let out = gh.output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8(out.stdout).ok()?.trim().to_string()).filter(|t| !t.is_empty())
+    })
+}
+
+/// A GET with the updater's headers. ureq drops `Authorization` on redirects, so the token never reaches the
+/// storage host GitHub sends a download to.
+fn request(agent: &ureq::Agent, url: &str, accept: &str, token: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    agent.get(url).header("Accept", accept).header("User-Agent", "NotePP-native-updater").header("Authorization", format!("Bearer {token}"))
+}
+
 /// Ask GitHub for a newer release. Ok(None) = you are up to date.
+///
+/// # Errors
+/// [`Error::UpdateNeedsSignIn`] without a token; otherwise the network, GitHub or parsing error.
 pub fn check(current: &str) -> Result<Option<Release>, Error> {
-    let mut res = agent()
-        .get(&api_url())
-        .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "NotePP-native-updater")
-        .call()
-        .map_err(|e| Error::GithubUnreachable(e.to_string()))?;
+    let token = token().ok_or(Error::UpdateNeedsSignIn)?;
+    let mut res = request(&agent(), &api_url(), "application/vnd.github+json", &token).call().map_err(|e| Error::GithubUnreachable(e.to_string()))?;
     let body = res.body_mut().read_to_string().map_err(|e| Error::GithubRead(e.to_string()))?;
     pick_release(&body, current)
 }
@@ -171,8 +194,8 @@ pub fn extract(zip_path: &Path, dest: &Path) -> Result<PathBuf, Error> {
 /// Download `rel`, check its signature and digest, unpack it, and remember it as ready to install.
 /// `progress` gets 0..=100. Returns the folder with the new version.
 pub fn download(rel: &Release, progress: &mut dyn FnMut(u32)) -> Result<PathBuf, Error> {
-    let agent = agent();
-    let get = |url: &str| agent.get(url).header("User-Agent", "NotePP-native-updater").call().map_err(|e| Error::Download(e.to_string()));
+    let (agent, token) = (agent(), token().ok_or(Error::UpdateNeedsSignIn)?);
+    let get = |url: &str| request(&agent, url, "application/octet-stream", &token).call().map_err(|e| Error::Download(e.to_string()));
     let mut sha_res = get(&rel.sha_url)?;
     let sha_text = sha_res.body_mut().read_to_string().map_err(|e| Error::Io(e.to_string()))?;
     let mut sig_res = get(&rel.sig_url)?;
@@ -273,7 +296,7 @@ pub fn apply_script(staged: &Path, app_dir: &Path, log: &Path, files: &[PathBuf]
          setlocal\r\n\
          set n=0\r\n\
          :wait\r\n\
-         (type nul >> \"{dst}\\notepp.exe\") 2>nul\r\n\
+         (type nul >> \"{dst}\\{EXE}\") 2>nul\r\n\
          if not errorlevel 1 goto copy\r\n\
          set /a n+=1\r\n\
          if %n% GEQ 120 exit /b 1\r\n\

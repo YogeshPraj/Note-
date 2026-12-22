@@ -22,13 +22,13 @@ fn versions_compare_numerically() {
 fn release(tag: &str, draft: bool, pre: bool, assets: &[&str]) -> Value {
     serde_json::json!({
         "tag_name": tag, "draft": draft, "prerelease": pre,
-        "assets": assets.iter().map(|a| serde_json::json!({ "name": a, "browser_download_url": format!("{DOWNLOADS}{tag}/{a}") })).collect::<Vec<_>>()
+        "assets": assets.iter().map(|a| serde_json::json!({ "name": a, "url": format!("{ASSETS}{tag}/{a}") })).collect::<Vec<_>>()
     })
 }
 
 #[test]
 fn picks_the_newest_complete_native_release() {
-    let all = [ASSET, "NotePP-windows-x64.zip.sha256", "NotePP-windows-x64.zip.sha256.sig"];
+    let all = [ASSET, "NotePP-GPUI-windows-x64.zip.sha256", "NotePP-GPUI-windows-x64.zip.sha256.sig"];
     let list = serde_json::json!([
         release("v9.9.9", false, false, &["Note++ Setup.exe"]), // the previous app: no zip, ignored
         release("v0.3.0", true, false, &all),                   // draft
@@ -42,7 +42,7 @@ fn picks_the_newest_complete_native_release() {
     .to_string();
     let r = pick_release(&list, "0.1.0").unwrap().unwrap();
     assert_eq!(r.version, "0.2.0");
-    assert!(r.zip_url.ends_with("v0.2.0/NotePP-windows-x64.zip") && r.sha_url.ends_with(".zip.sha256") && r.sig_url.ends_with(".zip.sha256.sig"));
+    assert!(r.zip_url.ends_with("v0.2.0/NotePP-GPUI-windows-x64.zip") && r.sha_url.ends_with(".zip.sha256") && r.sig_url.ends_with(".zip.sha256.sig"));
     assert!(pick_release(&list, "0.2.0").unwrap().is_none(), "drafts, prereleases and incomplete releases are skipped");
     assert!(pick_release(&list, "0.9.0").unwrap().is_none());
     assert!(pick_release("[]", "0.1.0").unwrap().is_none());
@@ -52,8 +52,8 @@ fn picks_the_newest_complete_native_release() {
 
 #[test]
 fn update_files_from_anywhere_else_are_ignored() {
-    let elsewhere = |a: &str| serde_json::json!({ "name": a, "browser_download_url": format!("https://example.test/v9.0.0/{a}") });
-    let list = serde_json::json!([{ "tag_name": "v9.0.0", "assets": [elsewhere(ASSET), elsewhere("NotePP-windows-x64.zip.sha256"), elsewhere("NotePP-windows-x64.zip.sha256.sig")] }]);
+    let elsewhere = |a: &str| serde_json::json!({ "name": a, "url": format!("https://example.test/v9.0.0/{a}") });
+    let list = serde_json::json!([{ "tag_name": "v9.0.0", "assets": [elsewhere(ASSET), elsewhere("NotePP-GPUI-windows-x64.zip.sha256"), elsewhere("NotePP-GPUI-windows-x64.zip.sha256.sig")] }]);
     assert!(pick_release(&list.to_string(), "0.1.0").unwrap().is_none());
 }
 
@@ -65,7 +65,7 @@ fn only_the_key_s_signature_of_this_version_and_digest_is_accepted() {
     let random = SystemRandom::new();
     let (key, other) = (pair(&random), pair(&random));
     let public = key.public_key().as_ref();
-    let digest = format!("{}  NotePP-windows-x64.zip\r\n", "a".repeat(64));
+    let digest = format!("{}  NotePP-GPUI-windows-x64.zip\r\n", "a".repeat(64));
     let signature = STANDARD.encode(key.sign(&signed_message("2.0.8", &digest)));
 
     assert!(signed_by(public, &signed_message("2.0.8", &digest), &format!("{signature}\n")));
@@ -103,21 +103,21 @@ fn extracts_flat_and_wrapped_archives_and_refuses_bad_ones() {
     std::fs::create_dir_all(&base).unwrap();
 
     let flat = base.join("flat.zip");
-    make_zip(&flat, &[("notepp.exe", b"MZ"), ("assets/a.txt", b"x")]);
+    make_zip(&flat, &[("notepp-gpui.exe", b"MZ"), ("assets/a.txt", b"x")]);
     let root = extract(&flat, &base.join("out_flat")).unwrap();
-    assert!(root.join("notepp.exe").is_file() && root.join("assets").join("a.txt").is_file());
+    assert!(root.join("notepp-gpui.exe").is_file() && root.join("assets").join("a.txt").is_file());
 
     let wrapped = base.join("wrapped.zip");
-    make_zip(&wrapped, &[("NotePP/notepp.exe", b"MZ"), ("NotePP/lib.dll", b"d")]);
+    make_zip(&wrapped, &[("NotePP/notepp-gpui.exe", b"MZ"), ("NotePP/lib.dll", b"d")]);
     let root = extract(&wrapped, &base.join("out_wrapped")).unwrap();
     assert!(root.ends_with("NotePP") && root.join("lib.dll").is_file());
 
     let no_exe = base.join("noexe.zip");
     make_zip(&no_exe, &[("readme.txt", b"hi")]);
-    assert!(extract(&no_exe, &base.join("out_noexe")).unwrap_err().to_string().contains("notepp.exe"));
+    assert!(extract(&no_exe, &base.join("out_noexe")).unwrap_err().to_string().contains("notepp-gpui.exe"));
 
     let evil = base.join("evil.zip");
-    make_zip(&evil, &[("../escape.txt", b"no"), ("notepp.exe", b"MZ")]);
+    make_zip(&evil, &[("../escape.txt", b"no"), ("notepp-gpui.exe", b"MZ")]);
     assert!(extract(&evil, &base.join("out_evil")).is_err());
     assert!(!base.join("escape.txt").exists());
     let _ = std::fs::remove_dir_all(&base);
@@ -131,7 +131,7 @@ fn a_symbolic_link_in_an_archive_is_only_a_small_file_afterwards() {
     let path = base.join("link.zip");
     let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
     w.add_symlink("escape", "../../outside", zip::write::SimpleFileOptions::default()).unwrap();
-    w.start_file("notepp.exe", zip::write::SimpleFileOptions::default()).unwrap();
+    w.start_file("notepp-gpui.exe", zip::write::SimpleFileOptions::default()).unwrap();
     w.write_all(b"MZ").unwrap();
     w.finish().unwrap();
     let root = extract(&path, &base.join("out")).unwrap();
@@ -143,10 +143,10 @@ fn a_symbolic_link_in_an_archive_is_only_a_small_file_afterwards() {
 #[test]
 fn the_apply_script_waits_copies_restarts_and_cleans_up() {
     let s = apply_script(Path::new("C:\\u\\0.2.0"), Path::new("C:\\Apps\\Note PP"), Path::new("C:\\u\\update.log"), &[]);
-    assert!(s.contains("notepp.exe") && s.contains("GEQ 120"), "gives up after two minutes");
+    assert!(s.contains("notepp-gpui.exe") && s.contains("GEQ 120"), "gives up after two minutes");
     assert!(s.contains("\"%SystemRoot%\\System32\\xcopy.exe\" \"C:\\u\\0.2.0\\*\" \"C:\\Apps\\Note PP\\\" /E /Y"), "named in full");
     assert!(s.contains("\"%SystemRoot%\\System32\\ping.exe\" -n 2"), "named in full");
-    assert!(s.contains("start \"\" \"C:\\Apps\\Note PP\\notepp.exe\""));
+    assert!(s.contains("start \"\" \"C:\\Apps\\Note PP\\notepp-gpui.exe\""));
     assert!(s.contains("del \"%~f0\""));
     assert!(s.contains("del /Q \"C:\\Apps\\Note PP\\Scintilla.dll\""), "a file of older versions goes");
     assert!(apply_script(Path::new("C:\\100%"), Path::new("D:\\a"), Path::new("l"), &[]).contains("100%%"));
@@ -156,7 +156,7 @@ fn the_apply_script_waits_copies_restarts_and_cleans_up() {
 fn the_files_the_program_was_started_with_come_back_with_the_new_version() {
     let files = [PathBuf::from("C:\\docs\\a b.txt"), PathBuf::from("D:\\100%.md")];
     let s = apply_script(Path::new("C:\\u\\1"), Path::new("C:\\Apps\\N"), Path::new("l"), &files);
-    assert!(s.contains("start \"\" \"C:\\Apps\\N\\notepp.exe\" \"C:\\docs\\a b.txt\" \"D:\\100%%.md\"\r\n"));
+    assert!(s.contains("start \"\" \"C:\\Apps\\N\\notepp-gpui.exe\" \"C:\\docs\\a b.txt\" \"D:\\100%%.md\"\r\n"));
 }
 
 fn staged_dir(name: &str, version: &str) -> PathBuf {
@@ -164,7 +164,7 @@ fn staged_dir(name: &str, version: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     let root = dir.join(version);
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("notepp.exe"), b"MZ").unwrap();
+    std::fs::write(root.join("notepp-gpui.exe"), b"MZ").unwrap();
     std::fs::write(dir.join("ready.json"), serde_json::json!({ "version": version, "dir": root }).to_string()).unwrap();
     dir
 }

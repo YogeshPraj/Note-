@@ -37,7 +37,7 @@ $required = @(
     'whiteboard\whiteboard.html', 'whiteboard\whiteboard.bundle.js', 'whiteboard\whiteboard.bundle.css'
 )
 $locks = @('assets\preview-export\package-lock.json', 'whiteboard\package-lock.json')
-$system = 'kernel32|user32|gdi32|gdiplus|advapi32|shell32|shlwapi|ole32|oleaut32|oleacc|comctl32|comdlg32|dwmapi|msimg32|imm32|ws2_32|userenv|ntdll|bcrypt|bcryptprimitives|winspool|wtsapi32|winmm|version|crypt32|secur32|ncrypt|combase|propsys|rpcrt4|uxtheme|opengl32|dxgi|d3d11|d3d12|d3dcompiler_47|dcomp|dwrite|d2d1|windowscodecs|setupapi|cfgmgr32|hid|shcore|iphlpapi|mscms|dbghelp|kernelbase|ucrtbase|msvcrt|cabinet|netapi32|powrprof|avrt|mf|mfplat|mfreadwrite|winhttp|wininet|dnsapi|mswsock|nsi|ntmarta|cryptbase|api-ms-win-[a-z0-9-]+'
+$system = 'icu|icuuc|icuin|kernel32|user32|gdi32|gdiplus|advapi32|shell32|shlwapi|ole32|oleaut32|oleacc|comctl32|comdlg32|dwmapi|msimg32|imm32|ws2_32|userenv|ntdll|bcrypt|bcryptprimitives|winspool|wtsapi32|winmm|version|crypt32|secur32|ncrypt|combase|propsys|rpcrt4|uxtheme|opengl32|dxgi|d3d11|d3d12|d3dcompiler_47|dcomp|dwrite|d2d1|windowscodecs|setupapi|cfgmgr32|hid|shcore|iphlpapi|mscms|dbghelp|kernelbase|ucrtbase|msvcrt|cabinet|netapi32|powrprof|avrt|mf|mfplat|mfreadwrite|winhttp|wininet|dnsapi|mswsock|nsi|ntmarta|cryptbase|api-ms-win-[a-z0-9-]+'
 
 function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 

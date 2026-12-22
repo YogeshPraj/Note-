@@ -198,6 +198,8 @@ jobs:
     env:
       # rust-toolchain.toml pins the Windows toolchain; use the host one here.
       RUSTUP_TOOLCHAIN: stable
+      # Full debug info makes each test binary large enough that the runner's linker dies (bus error).
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout
         uses: actions/checkout@v4

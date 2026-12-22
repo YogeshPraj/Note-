@@ -65,7 +65,7 @@ fn marks_add_up_bookmark_their_lines_and_copy(cx: &mut TestAppContext) {
     cx.run_until_parked();
     ui(cx, window, |window, cx| {
         window.click("search-find", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("two", cx);
         window.click(("search-action", 0usize), cx);
     });
@@ -97,7 +97,7 @@ fn follow_current_doc_fills_the_folder_and_incremental_counts(cx: &mut TestAppCo
         window.render_frame(cx);
         window.click("opt-highlight", cx);
         window.click("search-find", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("ab", cx);
     });
     cx.run_until_parked();
@@ -121,10 +121,10 @@ fn replace_in_files_asks_then_writes_closed_files_and_changes_open_tabs(cx: &mut
         app.update(cx, |app, cx| app.command(c::ID_FIF, window, cx));
         window.render_frame(cx);
         window.click("search-directory", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input(&folder.display().to_string(), cx);
         window.click("search-find", cx);
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.input("cat", cx);
         window.click("search-replace", cx);
         window.input("dog", cx);
@@ -151,7 +151,7 @@ fn an_earlier_search_stays_listed_under_the_new_one(cx: &mut TestAppContext) {
             app.update(cx, |app, cx| app.command(c::ID_FIND, window, cx));
             window.render_frame(cx);
             window.click("search-find", cx);
-            window.press("ctrl-a", cx);
+            window.press("secondary-a", cx);
             window.input(term, cx);
             window.click(("search-action", 3usize), cx);
         });

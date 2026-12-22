@@ -1,5 +1,17 @@
 {
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test tree/model.test.js agent/shapes.test.js agent/draw.test.js" }
+  "scripts": {
+    "test": "node --test tree/model.test.js agent/shapes.test.js agent/draw.test.js",
+    "build": "node build.cjs"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "mermaid": "11.14.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  }
 }

@@ -24,7 +24,7 @@ exe="$root/ui-gpui/target/release/notepp-gpui"
 
 # Keep in step with REQUIRED in ui-gpui/app/src/platform/distribution.rs.
 required="preview.html preview-export.js mermaid.min.js jsoneditor.min.js jsoneditor.min.css json5.min.js highlight.min.js katex.min.js html2canvas.min.js jsoneditor-icons.svg imageeditor.html imageagent.js app.ico whiteboard/whiteboard.html whiteboard/whiteboard.bundle.js whiteboard/whiteboard.bundle.css"
-locks="assets/preview-export/package-lock.json old-src/package-lock.json whiteboard/package.json"
+locks="assets/preview-export/package-lock.json whiteboard/package-lock.json"
 
 fail() { echo "$1" >&2; exit 1; }
 

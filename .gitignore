@@ -7,15 +7,16 @@
 /scintilla/
 /lexilla/
 
-# Copies of files the previous (Electron) build produces. scripts/setup.ps1
-# restores them from old-src/ (running `npm install` / build-whiteboard.js if
-# needed), so they are not committed twice.
+# Built web assets. scripts/setup-assets.js builds them in whiteboard/
+# (npm ci, then build.cjs) and copies them here.
 /assets/mermaid.min.js
 /assets/whiteboard/whiteboard.bundle.js
 /assets/whiteboard/whiteboard.bundle.css
 /assets/whiteboard/excalidraw-fonts/
 /assets/html2canvas.min.js
 /assets/preview-export/node_modules/
+/whiteboard/node_modules/
+/whiteboard/dist/
 
 .env
 .DS_Store

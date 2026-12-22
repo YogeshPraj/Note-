@@ -1,5 +1,5 @@
 //! How a docked tab and the main editor share the space: which way the divider runs, which pane comes first, and where the
-//! divider goes. Plain numbers, so any toolkit can draw it (see `docs/winui3-plan.md`, phase 1).
+//! divider goes. Plain numbers, so any toolkit can draw it (see `docs/architecture.md`).
 
 use crate::session::DockSide;
 

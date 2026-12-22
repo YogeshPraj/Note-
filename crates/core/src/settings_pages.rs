@@ -1,5 +1,5 @@
 //! The Settings window as plain data: its pages and rows, built from the current settings, and what each change means
-//! (`change`). Any toolkit can draw it (see `docs/winui3-plan.md`, phase 1): the shell turns rows into its controls, builds
+//! (`change`). Any toolkit can draw it (see `docs/architecture.md`): the shell turns rows into its controls, builds
 //! the three editors that are too big for a row where a row names them, and carries out the actions.
 
 use crate::mcp::access::Level;

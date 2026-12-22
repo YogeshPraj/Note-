@@ -64,7 +64,7 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: old-src/package-lock.json
+          cache-dependency-path: whiteboard/package-lock.json
 
       # wxWidgets is built from source by wxdragon-sys: keep the result between runs.
       - name: Cache Cargo
@@ -271,7 +271,7 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: old-src/package-lock.json
+          cache-dependency-path: whiteboard/package-lock.json
 
       - name: Cache Cargo
         uses: actions/cache@v4

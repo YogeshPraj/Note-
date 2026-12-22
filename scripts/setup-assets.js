@@ -3,7 +3,7 @@
 //   assets/mermaid.min.js                       Mermaid, for diagram previews
 //   assets/whiteboard/whiteboard.bundle.{js,css} the Excalidraw whiteboard
 //   assets/whiteboard/excalidraw-fonts/          its fonts
-// They are built from whiteboard/ and old-src/ (exact versions and hashes in its package-lock.json).
+// They are built in whiteboard/ (exact versions and hashes in its package-lock.json).
 // Safe to re-run. Needs Node.js 18+.
 //
 //   node scripts/setup-assets.js
@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const proj = path.resolve(__dirname, '..');
-const src = path.join(proj, 'old-src');
+const src = path.join(proj, 'whiteboard');
 const step = (m) => console.log(`==> ${m}`);
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: src, stdio: 'inherit', shell: process.platform === 'win32' });
 
@@ -28,8 +28,8 @@ if (!fs.existsSync(capture)) {
 fs.copyFileSync(capture, path.join(proj, 'assets', 'html2canvas.min.js'));
 
 const mermaid = path.join(src, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js');
-const bundleJs = path.join(src, 'src', 'whiteboard.bundle.js');
-const bundleCss = path.join(src, 'src', 'whiteboard.bundle.css');
+const bundleJs = path.join(src, 'dist', 'whiteboard.bundle.js');
+const bundleCss = path.join(src, 'dist', 'whiteboard.bundle.css');
 
 if (!fs.existsSync(mermaid) || !fs.existsSync(bundleJs)) {
   if (!fs.existsSync(path.join(src, 'node_modules', 'mermaid'))) {
@@ -38,7 +38,7 @@ if (!fs.existsSync(mermaid) || !fs.existsSync(bundleJs)) {
   }
   if (!fs.existsSync(bundleJs)) {
     step('Building the Excalidraw bundle');
-    run('node', ['build-whiteboard.js']);
+    run('node', ['build.cjs']);
   }
 }
 
@@ -47,7 +47,7 @@ fs.mkdirSync(wb, { recursive: true });
 fs.copyFileSync(mermaid, path.join(proj, 'assets', 'mermaid.min.js'));
 fs.copyFileSync(bundleJs, path.join(wb, 'whiteboard.bundle.js'));
 fs.copyFileSync(bundleCss, path.join(wb, 'whiteboard.bundle.css'));
-const fonts = path.join(src, 'src', 'excalidraw-fonts');
+const fonts = path.join(src, 'dist', 'excalidraw-fonts');
 if (fs.existsSync(fonts)) {
   fs.rmSync(path.join(wb, 'excalidraw-fonts'), { recursive: true, force: true });
   fs.cpSync(fonts, path.join(wb, 'excalidraw-fonts'), { recursive: true });

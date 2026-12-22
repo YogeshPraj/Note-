@@ -1,5 +1,5 @@
 //! The right-click menus: a tab's, the editor's, the minimap's and the connected agents'. Each is a [`MenuSpec`] built from the
-//! workspace's state, so any shell can show it (see `docs/winui3-plan.md`, phase 1); choosing an item runs its command.
+//! workspace's state, so any shell can show it (see `docs/architecture.md`); choosing an item runs its command.
 
 use std::collections::BTreeMap;
 

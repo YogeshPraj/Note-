@@ -1,5 +1,5 @@
 //! What the status bar says, in which order, and what clicking each part means. Plain data, so any toolkit can draw it (see
-//! `docs/winui3-plan.md`, phase 1); the shell only paints the segments and opens the menu an action names.
+//! `docs/architecture.md`); the shell only paints the segments and opens the menu an action names.
 
 use crate::workspace::Status;
 

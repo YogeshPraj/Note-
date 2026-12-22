@@ -1,21 +1,21 @@
 // =============================================================================
-// build-whiteboard.js — bundles src/whiteboard-app.jsx into src/whiteboard.bundle.{js,css}
-//                       and copies Excalidraw fonts to src/excalidraw-fonts/
+// build.cjs — bundles app.jsx into dist/whiteboard.bundle.{js,css}
+//             and copies Excalidraw fonts to dist/excalidraw-fonts/
 // =============================================================================
-// Run automatically via npm `postinstall` and `prestart`, or manually with:
-//   node build-whiteboard.js
-//   node build-whiteboard.js --watch   (rebuild on change during dev)
+// Run by scripts/setup-assets.js, or by hand:
+//   node build.cjs
+//   node build.cjs --watch   (rebuild on change during dev)
 // =============================================================================
 const esbuild = require('esbuild');
 const fs      = require('fs');
 const path    = require('path');
 
 const ROOT = __dirname;
-const ENTRY  = path.join(ROOT, '..', 'whiteboard', 'app.jsx');
-const OUTDIR = path.join(ROOT, 'src');
+const ENTRY  = path.join(ROOT, 'app.jsx');
+const OUTDIR = path.join(ROOT, 'dist');
 
 const FONT_SRC = path.join(ROOT, 'node_modules', '@excalidraw', 'excalidraw', 'dist', 'prod', 'fonts');
-const FONT_DST = path.join(ROOT, 'src', 'excalidraw-fonts');
+const FONT_DST = path.join(OUTDIR, 'excalidraw-fonts');
 
 // ─── 1. Self-host the Excalidraw font assets ─────────────────────────────────
 function copyDirRecursive(src, dst) {
@@ -32,7 +32,7 @@ function copyDirRecursive(src, dst) {
   }
 }
 
-console.log('[wb-build] copying Excalidraw fonts → src/excalidraw-fonts/');
+console.log('[wb-build] copying Excalidraw fonts → dist/excalidraw-fonts/');
 copyDirRecursive(FONT_SRC, FONT_DST);
 
 // ─── 2. Bundle the React app ─────────────────────────────────────────────────
@@ -45,7 +45,7 @@ const buildOptions = {
   assetNames: 'whiteboard-assets/[name]-[hash]',
   format: 'iife',
   platform: 'browser',
-  target: ['chrome120'],   // Electron 28 ships Chromium 120
+  target: ['chrome120'],   // the system WebView (WebView2, WKWebView, WebKitGTK) is at least this new
   jsx: 'automatic',
   loader: {
     '.woff':   'file',

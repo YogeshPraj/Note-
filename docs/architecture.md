@@ -263,7 +263,7 @@ to the active tab, since the page sending one need not be where the keyboard is.
 
 ## Whiteboard page
 
-The Excalidraw page is built from `whiteboard/` by `old-src/build-whiteboard.js` (its packages are still in `old-src`). A tree on the
+The Excalidraw page is built in `whiteboard/` by `build.cjs` (`node scripts/setup-assets.js` runs it). A tree on the
 whiteboard (`whiteboard/tree/`) is real Excalidraw shapes in one group, with the tree itself in the frame's `customData`:
 `model.js` is the data and has no toolkit in it (`node --test`), `scene.js` draws it and watches the mouse, `menu.jsx` is the
 right-click menu, `library.js` the built-in Tree and Agent items, which are never saved with the user's library.

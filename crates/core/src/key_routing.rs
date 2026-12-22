@@ -1,6 +1,6 @@
 //! What a key does, wherever the keyboard is: before the editor or a page sees it, the window may want it (a menu letter, Ctrl+Tab,
 //! a shortcut in a window with no menu bar). Plain rules on plain facts, so any shell can follow them (see
-//! `docs/winui3-plan.md`, phase 1); the shell turns its key codes into a [`Press`] and carries out the [`Route`].
+//! `docs/architecture.md`); the shell turns its key codes into a [`Press`] and carries out the [`Route`].
 
 use crate::keymap::KeyMap;
 use crate::shortcuts::Chord;

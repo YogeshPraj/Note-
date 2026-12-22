@@ -113,7 +113,7 @@ Updates: Windows installs update themselves (see Updates above). On macOS and Li
 
 The portable core (`crates/core`) builds and tests anywhere: `cargo test`. The app is the wxWidgets shell in `wx/`, a separate Cargo workspace. wxWidgets itself is built from source the first time (10 to 20 minutes, then cached).
 
-First, on every system, fetch the web assets the repository does not store (Node.js 18+; Mermaid and Excalidraw are built from `old-src/`):
+First, on every system, fetch the web assets the repository does not store (Node.js 18+; Mermaid and Excalidraw are built in `whiteboard/`):
 
 ```sh
 node scripts/setup-assets.js
@@ -156,14 +156,15 @@ On macOS or Linux, after `cargo build -p notepp-wx --release` in `wx/`: `bash sc
 ## Project layout
 
 ```
-crates/core/     portable logic (its own crate): tabs, sessions, encodings, search, crypto, updater
-wx/              the wxWidgets shell: window, menus, tab strip, dialogs, WebView panes (see wx/README.md)
-vendor/          patched wxdragon-sys glue
-assets/          icons, preview pages, bundled Mermaid / jsoneditor / whiteboard
-installer/       the NSIS installer script and its sidebar image
-scripts/         asset setup, package, release and installer scripts, CI checks
-tests/           fixtures
-old-src/         the previous 1.x project, kept for reference and as the source of the bundled web assets
+crates/core/        portable logic (its own crate): tabs, sessions, encodings, search, crypto, updater
+crates/ui-contract/ the toolkit-neutral chrome, form and menu data both adapters draw
+ui-gpui/            the GPUI adapter, the app that is released (its own workspace)
+wx/                 the wxWidgets adapter, built and tested but not released (see wx/README.md)
+vendor/             patched GPUI Fast and wxdragon-sys glue
+assets/             icons, preview pages, bundled Mermaid / jsoneditor / whiteboard
+whiteboard/         the Excalidraw whiteboard page and the build of the bundled web assets
+installer/          the NSIS installer scripts and their sidebar image
+scripts/            asset setup, package, release and installer scripts, CI checks
 ```
 
 Gotchas worth knowing when working on the editor core:

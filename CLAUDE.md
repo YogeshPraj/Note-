@@ -1,18 +1,21 @@
-# Project: Note++ (Rust, wxWidgets)
+# Project: Note++ (Rust: core + GPUI adapter + wx adapter)
 
-A native editor: Scintilla and Lexilla for editing, a portable Rust core, a wxWidgets shell.
-`main` is the active branch and ships the wx shell (2.0.2 onwards); `wx-port` is the older branch it grew from.
+A native editor: a portable Rust core and two adapters over it. The GPUI adapter (`ui-gpui/`) is the one released, as an
+owner-only preview; the wxWidgets adapter (`wx/`, Scintilla and Lexilla) is built and tested in CI but not released.
+Old lines are kept only as `archive/*` tags.
 
 Read `docs/architecture.md` and `docs/ux.md` before any non-trivial change. Design decisions made without asking are in
 `docs/decisions.md`; known lint debt and the audit status are in `docs/audit.md`.
 
 ## Layout
 - `crates/core` (`notepp-core`): portable logic. Root workspace; `cargo test -p notepp-core`.
+- `crates/ui-contract`: toolkit-neutral chrome/form/menu data shared by both adapters.
+- `ui-gpui/` (`notepp-ui-gpui` components, `ui-gpui/app` = `notepp-gpui`): the GPUI adapter, a separate workspace.
+- `whiteboard/`: the Excalidraw page; `node scripts/setup-assets.js` builds the bundled web assets there.
 - `wx/crates/ui-kit`: themed components, theme tokens, native window services. `wx/crates/app` (`notepp-wx`): the application.
 - `wx/` is a separate workspace that needs MinGW GCC, LLVM and the GNU Rust target (see `wx/README.md`).
   On this machine: `PATH=D:\toolchains\mingw64\bin;%USERPROFILE%\.cargo\bin;...`,
   `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=D:\toolchains\mingw64\bin\gcc.exe`, `LIBCLANG_PATH=C:\Program Files\LLVM\bin`.
-- `old-src/`, `rust-port*/`, `wx-spike/`, `features/` are legacy or scratch; do not extend them.
 
 ## Architecture rules (non-negotiable)
 - Direction: `core` <- `app` -> `ui-kit`. `core` imports no UI toolkit; `ui-kit` never imports `core` or the app.

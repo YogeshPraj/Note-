@@ -261,6 +261,8 @@ pub static SPECS: &[CommandSpec] = &[
     row(ID_NEXT_TAB, "Next Tab", "View: Next Tab", "Ctrl+Tab", "Ctrl+PgDn"),
     row(ID_PREV_TAB, "Previous Tab", "View: Previous Tab", "Ctrl+Shift+Tab", "Ctrl+PgUp"),
     row(ID_ABOUT, "&About Note++", "Help: About Note++", "", ""),
+    // No palette name: the command stays hidden until developer mode shows it in the Help menu.
+    row(ID_DEV_OPTIONS, "&Developer Options...", "", "", ""),
     row(ID_REPORT_ISSUE, "&Report an Issue...", "Help: Report an Issue", "", ""),
     row(ID_UPDATE_CHECK, "Check for Updates &Now", "Help: Check for Updates Now", "", ""),
     row(ID_UPDATE_AUTO, "Update &Automatically", "Help: Update Automatically", "", ""),

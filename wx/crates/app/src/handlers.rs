@@ -1,6 +1,8 @@
 //! Command handlers for window-level actions, one type per concern.
 
-use notepp_core::commands::{ID_ABOUT, ID_EXIT, ID_FULLSCREEN, ID_IMPORT_THEME, ID_MINIMAP, ID_PRESET_BASE, ID_PREVIEW, ID_RELOAD, ID_REPORT_ISSUE};
+use notepp_core::commands::{
+    ID_ABOUT, ID_DEV_OPTIONS, ID_EXIT, ID_FULLSCREEN, ID_IMPORT_THEME, ID_MINIMAP, ID_PRESET_BASE, ID_PREVIEW, ID_RELOAD, ID_REPORT_ISSUE,
+};
 use notepp_core::sci::Theme;
 use notepp_core::settings;
 
@@ -121,6 +123,10 @@ impl CommandHandler<App> for HelpCommands {
             crate::platform::current().open_default(&notepp_core::update::issue_url(&format!("{} {}", std::env::consts::OS, std::env::consts::ARCH), build));
             return true;
         }
+        if id == ID_DEV_OPTIONS {
+            crate::dev_options::show(app);
+            return true;
+        }
         if id != ID_ABOUT {
             return false;
         }
@@ -129,7 +135,8 @@ impl CommandHandler<App> for HelpCommands {
             "Note++\nVersion {} ({build} build)\n\nA developer-focused text editor in Rust.\n\nAuthor: Yogesh Prajapati\nhttps://github.com/YogeshPraj/Note-",
             notepp_core::update::VERSION
         );
-        crate::widgets::ask::tell(&app.frame, "About Note++", &text, crate::widgets::ask::Icon::Info);
+        let clicks = crate::widgets::ask::tell_counting(&app.frame, "About Note++", &text, crate::widgets::ask::Icon::Info);
+        crate::dev_options::unlock(app, clicks);
         true
     }
 }

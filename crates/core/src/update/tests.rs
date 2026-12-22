@@ -192,3 +192,40 @@ fn only_a_newer_version_is_installed_and_success_is_reported_once() {
     assert_eq!(applied_in(&dir, "2.0.4"), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_newest_complete_preview_build_is_offered_whatever_its_version() {
+    let src = &preview::SOURCE;
+    let build = |tag: &str, names: &[&str], prefix: &str| {
+        let files: Vec<Value> =
+            names.iter().map(|n| serde_json::json!({ "name": n, "url": format!("{prefix}{tag}-{n}"), "browser_download_url": "x" })).collect();
+        serde_json::json!({ "tag_name": tag, "draft": false, "prerelease": false, "assets": files })
+    };
+    let a = src.asset;
+    let all = [a.to_string(), format!("{a}.sha256"), format!("{a}.sha256.sig")];
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    let list = serde_json::json!([
+        build("v2.4.5", &all, src.prefix),
+        build("v2.4.6", &all[..2], src.prefix),         // no signature: unusable
+        build("v2.4.7", &all, "https://example.test/"), // files from elsewhere
+        build("v1.0.0", &all, src.prefix),
+    ])
+    .to_string();
+    let r = pick(&list, None, src).unwrap().unwrap();
+    assert_eq!((r.version.as_str(), r.channel), ("2.4.5", Channel::Preview), "not newer than this app, still offered");
+    assert!(r.zip_url.starts_with(src.prefix) && r.sig_url.ends_with(".sha256.sig"));
+    assert!(pick_release(&list, "0.1.0").unwrap().is_none(), "the public channel never takes a preview archive");
+}
+
+#[test]
+fn a_preview_build_takes_the_program_name_of_this_app() {
+    let base = std::env::temp_dir().join(format!("notepp-handover-{}", std::process::id()));
+    let zip = base.join("p.zip");
+    std::fs::create_dir_all(&base).unwrap();
+    make_zip(&zip, &[("notepp-gpui.exe", b"GPUI"), ("WebView2Loader.dll", b"d"), ("assets/a.txt", b"x")]);
+    let root = extract_named(&zip, &base.join("out"), preview::EXE).and_then(hand_over).unwrap();
+    assert_eq!(std::fs::read(root.join("notepp.exe")).unwrap(), b"GPUI");
+    assert!(!root.join("notepp-gpui.exe").exists() && root.join("assets").join("a.txt").is_file());
+    assert!(extract_named(&zip, &base.join("out2"), EXE).is_err(), "a public update needs notepp.exe in the archive");
+    let _ = std::fs::remove_dir_all(&base);
+}

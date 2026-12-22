@@ -131,11 +131,23 @@ pub(super) fn menu_encoding_language() -> (M, M) {
     (enc, lang)
 }
 
+thread_local! {
+    static DEVELOPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Show Help > Developer Options (call before building the menus; developer mode is unlocked from the About box).
+pub fn set_developer(on: bool) {
+    DEVELOPER.with(|d| d.set(on));
+}
+
 /// The ? menu.
 pub(super) fn menu_help() -> M {
     let help = B::popup();
     B::cmd(help, ID_REPORT_ISSUE);
     B::cmd(help, ID_ABOUT);
+    if DEVELOPER.with(std::cell::Cell::get) {
+        B::cmd(help, ID_DEV_OPTIONS);
+    }
     B::sep(help);
     B::cmd(help, ID_UPDATE_CHECK);
     B::cmd(help, ID_UPDATE_AUTO);
@@ -227,5 +239,20 @@ pub fn fill_favourites_menu(m: M, names: &[String], is_favourite: bool, can_togg
         B::add_state(m, 0, "(no favourites yet)", false);
     } else {
         add_items(m, &Favourites { names });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn developer_options_show_only_in_developer_mode() {
+        let shows = || spec(menu_help()).entries().iter().any(|e| matches!(e, crate::menu::Entry::Item { id, .. } if *id == ID_DEV_OPTIONS));
+        assert!(!shows(), "hidden until the About box unlocks it");
+        set_developer(true);
+        let unlocked = shows();
+        set_developer(false);
+        assert!(unlocked && !shows());
     }
 }

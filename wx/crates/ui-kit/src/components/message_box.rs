@@ -28,6 +28,21 @@ pub struct Choice {
 /// Show `text` under `title` with `choices` laid out left to right (put the primary one last). Returns the code of
 /// the button pressed; `default` is pressed by Enter and `cancel` by Esc or closing the window.
 pub fn show(parent: &impl WxWidget, title: &str, text: &str, icon: Option<Icon>, choices: &[Choice], default: i32, cancel: i32) -> i32 {
+    show_counting(parent, title, text, icon, choices, default, cancel, None)
+}
+
+/// [`show`] that also adds one to `clicks` for every double-click on the box (its background, icon or text).
+#[allow(clippy::too_many_arguments, reason = "show's arguments and the counter")]
+pub fn show_counting(
+    parent: &impl WxWidget,
+    title: &str,
+    text: &str,
+    icon: Option<Icon>,
+    choices: &[Choice],
+    default: i32,
+    cancel: i32,
+    clicks: Option<&std::rc::Rc<std::cell::Cell<u32>>>,
+) -> i32 {
     let t = theme::current();
     let d = Dialog::new(parent, title);
     let lines = lines(&d, text, t.px(WRAP));
@@ -44,7 +59,21 @@ pub fn show(parent: &impl WxWidget, title: &str, text: &str, icon: Option<Icon>,
             b
         })
         .collect();
-    place(&d, &lines, icon.map(|i| glyph(&d, i)).as_ref(), &buttons);
+    let glyph = icon.map(|i| glyph(&d, i));
+    place(&d, &lines, glyph.as_ref(), &buttons);
+    if let Some(clicks) = clicks {
+        let bump = || {
+            let clicks = clicks.clone();
+            move |_: WindowEventData| clicks.set(clicks.get().saturating_add(1))
+        };
+        d.on_mouse_left_double_click(bump());
+        if let Some(g) = &glyph {
+            g.on_mouse_left_double_click(bump());
+        }
+        for l in &lines {
+            l.on_mouse_left_double_click(bump());
+        }
+    }
     d.set_escape_id(cancel);
     d.on_char_hook(move |e| match &e {
         WindowEventData::Keyboard(k) if k.get_key_code() == Some(KEY_ESCAPE) => d.end_modal(cancel),

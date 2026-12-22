@@ -36,6 +36,13 @@ pub fn tell(parent: &impl WxWidget, title: &str, text: &str, icon: Icon) {
     message_box::show(parent, title, text, Some(icon), &[OK], ID_OK, ID_OK);
 }
 
+/// [`tell`], returning how many times the box was double-clicked (the About box unlocks developer mode this way).
+pub fn tell_counting(parent: &impl WxWidget, title: &str, text: &str, icon: Icon) -> u32 {
+    let clicks = std::rc::Rc::new(std::cell::Cell::new(0));
+    message_box::show_counting(parent, title, text, Some(icon), &[OK], ID_OK, ID_OK, Some(&clicks));
+    clicks.get()
+}
+
 /// A Yes / No question; Esc is No. `safe_no` makes No the default button, for questions whose Yes is hard to undo.
 pub fn yes_no(parent: &impl WxWidget, title: &str, text: &str, safe_no: bool) -> bool {
     let default = if safe_no { ID_NO } else { ID_YES };

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use notepp_core::commands as c;
-use notepp_core::update::{self, Release};
+use notepp_core::update::{self, Channel, Release};
 use notepp_core::workspace::Ui as _;
 
 use crate::app::App;
@@ -15,7 +15,7 @@ use crate::command::CommandHandler;
 struct Shared {
     check: Option<(bool, Result<Option<Release>, notepp_core::error::Error>)>,
     pct: Option<u32>,
-    done: Option<Result<(String, PathBuf), notepp_core::error::Error>>,
+    done: Option<Result<(String, PathBuf, Channel), notepp_core::error::Error>>,
 }
 
 /// Where the update threads leave their results for the timer; the app keeps it on its [`Plan`].
@@ -78,7 +78,8 @@ pub enum State {
     Checking,
     Available(Release),
     Downloading(Release, u32),
-    Ready(String, PathBuf),
+    /// Downloaded and checked; a preview build (`Channel::Preview`) replaces this app, and only on a click.
+    Ready(String, PathBuf, Channel),
 }
 
 impl App {
@@ -88,7 +89,7 @@ impl App {
             self.flash = Some(format!("Note++ was updated to v{v}"));
         }
         if let Some((v, d)) = update::staged(update::VERSION) {
-            self.upd = State::Ready(v, d);
+            self.upd = State::Ready(v, d, Channel::Public);
             self.update_pill();
         }
         if self_updating() {
@@ -113,12 +114,33 @@ impl App {
         }
     }
 
+    /// Where updates come from: the preview builds when developer mode chose them, else the public releases.
+    fn channel(&self) -> Channel {
+        if self.ws.settings.developer && self.ws.settings.preview_updates { Channel::Preview } else { Channel::Public }
+    }
+
+    /// Developer Options changed the update source: forget what the other source offered and, for the preview, look now.
+    pub fn update_channel_changed(&mut self) {
+        if matches!(self.upd, State::Checking | State::Downloading(..)) {
+            self.flash = Some("The new update source is used after the running check or download".into());
+            return;
+        }
+        self.upd = State::Idle;
+        self.update_pill();
+        if self.channel() == Channel::Preview {
+            self.update_check(true);
+        }
+    }
+
     /// Show the state of the update in the toolbar pill.
     fn update_pill(&self) {
         let pill = match &self.upd {
             State::Available(r) => Some((format!("New update available (v{})", r.version), crate::widgets::theme::current().colors.info, c::ID_UPDATE_PILL)),
             State::Downloading(_, p) => Some((format!("Downloading {p}%"), crate::widgets::theme::current().colors.warning, c::ID_UPDATE_PILL)),
-            State::Ready(v, _) => {
+            State::Ready(v, _, Channel::Preview) => {
+                Some((format!("Click to switch to the preview (v{v})"), crate::widgets::theme::current().colors.success, c::ID_UPDATE_PILL))
+            }
+            State::Ready(v, _, Channel::Public) => {
                 let text = if self.ws.settings.auto_update {
                     format!("v{v} installs on next start (click to install now)")
                 } else {
@@ -157,9 +179,9 @@ impl App {
             self.flash = Some("Checking for updates...".into());
         }
         self.upd = State::Checking;
-        let inbox = self.upd_plan.inbox.clone();
+        let (inbox, channel) = (self.upd_plan.inbox.clone(), self.channel());
         std::thread::spawn(move || {
-            let r = update::check(update::VERSION);
+            let r = update::check_channel(update::VERSION, channel);
             inbox.lock().check = Some((manual, r));
         });
     }
@@ -172,7 +194,7 @@ impl App {
             let r = update::download(&rel, &mut |p| {
                 inbox.lock().pct = Some(p);
             });
-            inbox.lock().done = Some(r.map(|dir| (rel.version.clone(), dir)));
+            inbox.lock().done = Some(r.map(|dir| (rel.version.clone(), dir, rel.channel)));
         });
     }
 
@@ -202,7 +224,10 @@ impl App {
                     }
                 }
                 Ok(None) if manual => {
-                    let msg = format!("You have the latest version of Note++ (v{}).", update::VERSION);
+                    let msg = match self.channel() {
+                        Channel::Preview => "No preview build is available yet.".to_string(),
+                        Channel::Public => format!("You have the latest version of Note++ (v{}).", update::VERSION),
+                    };
                     self.ui.notice(&msg, crate::widgets::toast::Tone::Info);
                 }
                 Err(e) if manual => self.ui.error(&format!("Cannot check for updates\n\n{e}")),
@@ -211,13 +236,17 @@ impl App {
         }
         if let Some(result) = done {
             match result {
-                Ok((ver, dir)) => {
+                Ok((ver, dir, Channel::Preview)) => {
+                    self.flash = Some(format!("Preview v{ver} downloaded: click the green notice to switch to it"));
+                    self.upd = State::Ready(ver, dir, Channel::Preview);
+                }
+                Ok((ver, dir, Channel::Public)) => {
                     self.flash = Some(if self.ws.settings.auto_update {
                         format!("Update v{ver} downloaded: it will be installed the next time you start Note++")
                     } else {
                         "Update downloaded - click the green notice to install".into()
                     });
-                    self.upd = State::Ready(ver, dir);
+                    self.upd = State::Ready(ver, dir, Channel::Public);
                 }
                 Err(e) => {
                     self.upd = State::Idle;
@@ -234,8 +263,15 @@ impl App {
     }
 
     /// Swap the new version in: a small script waits for this program to exit, copies the files and starts it again.
-    fn update_install(&mut self, ver: &str, dir: &std::path::Path) {
-        let msg = format!("Install Note++ v{ver} now?\n\nNote++ closes and starts again with the new version. Your tabs come back.");
+    fn update_install(&mut self, ver: &str, dir: &std::path::Path, channel: Channel) {
+        let msg = match channel {
+            Channel::Public => format!("Install Note++ v{ver} now?\n\nNote++ closes and starts again with the new version. Your tabs come back."),
+            Channel::Preview => format!(
+                "Switch to the Note++ preview v{ver} now?\n\nThe preview (built with GPUI) replaces this Note++ and starts in its place. \
+                 Your tabs and settings are copied across; this app's data folder is kept. To go back, reinstall Note++ {}.",
+                update::VERSION
+            ),
+        };
         if !self.ui.ask_yes_no(&msg) {
             return;
         }
@@ -272,7 +308,7 @@ impl CommandHandler<App> for UpdateCommands {
                     app.upd_plan.user_asked = true;
                     app.update_download(rel);
                 }
-                State::Ready(ver, dir) => app.update_install(&ver, &dir),
+                State::Ready(ver, dir, channel) => app.update_install(&ver, &dir, channel),
                 State::Downloading(..) | State::Checking => app.flash = Some("The update is still downloading".into()),
                 State::Idle => app.update_check(true),
             },

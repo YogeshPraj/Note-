@@ -271,6 +271,7 @@ pub fn start(files: &[PathBuf]) {
     let settings = Settings::load();
     let keymap = notepp_core::keymap::KeyMap::build(&settings.shortcuts);
     menus::set_keymap(&keymap);
+    menus::set_developer(settings.developer);
 
     let frame = main_frame();
 

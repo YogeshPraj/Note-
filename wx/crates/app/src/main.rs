@@ -9,6 +9,7 @@ mod brain;
 mod capture;
 mod chrome;
 mod command;
+mod dev_options;
 mod dialogs;
 mod encdialogs;
 mod extra;

@@ -42,13 +42,33 @@ const UPDATE_KEY: [u8; 32] = [
 /// The program inside the archive; an archive without it is refused.
 const EXE: &str = "notepp.exe";
 
+/// Where updates come from: this app's public releases, or (Help > Developer Options) the private preview builds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Channel {
+    #[default]
+    Public,
+    Preview,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Release {
     pub version: String,
     pub zip_url: String,
     pub sha_url: String,
     pub sig_url: String,
+    pub channel: Channel,
 }
+
+/// A releases list's shape: the archive's name, where its files must be, and the field that holds their address.
+#[derive(Debug)]
+pub(crate) struct Source {
+    asset: &'static str,
+    prefix: &'static str,
+    field: &'static str,
+    channel: Channel,
+}
+
+const PUBLIC: Source = Source { asset: ASSET, prefix: DOWNLOADS, field: "browser_download_url", channel: Channel::Public };
 
 /// "1.2.3" or "v1.2.3" (extra parts and suffixes such as "-beta" are ignored) -> (1, 2, 3).
 pub fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
@@ -64,6 +84,11 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 
 /// The newest published native release that is newer than `current` and has all its assets, from this repository.
 pub fn pick_release(json: &str, current: &str) -> Result<Option<Release>, Error> {
+    pick(json, Some(current), &PUBLIC)
+}
+
+/// The newest complete release in `json` from `src`; with `newer_than`, only one newer than that version.
+fn pick(json: &str, newer_than: Option<&str>, src: &Source) -> Result<Option<Release>, Error> {
     let v: Value = serde_json::from_str(json).map_err(|_| Error::UpdateAnswerUnreadable)?;
     let list = v.as_array().ok_or_else(|| Error::Github(v.get("message").and_then(Value::as_str).unwrap_or("unexpected answer from GitHub").to_string()))?;
     let mut best: Option<((u32, u32, u32), Release)> = None;
@@ -73,18 +98,19 @@ pub fn pick_release(json: &str, current: &str) -> Result<Option<Release>, Error>
         }
         let Some(tag) = r["tag_name"].as_str().and_then(|t| t.strip_prefix(TAG_PREFIX)) else { continue };
         let Some(ver) = parse_version(tag) else { continue };
-        if !is_newer(tag, current) {
+        if newer_than.is_some_and(|current| !is_newer(tag, current)) {
             continue;
         }
         let asset = |name: &str| {
-            let url = r["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name))?["browser_download_url"].as_str()?;
-            url.starts_with(DOWNLOADS).then(|| url.to_string())
+            let url = r["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name))?[src.field].as_str()?;
+            url.starts_with(src.prefix).then(|| url.to_string())
         };
-        let (Some(zip_url), Some(sha_url), Some(sig_url)) = (asset(ASSET), asset(&format!("{ASSET}.sha256")), asset(&format!("{ASSET}.sha256.sig"))) else {
+        let a = src.asset;
+        let (Some(zip_url), Some(sha_url), Some(sig_url)) = (asset(a), asset(&format!("{a}.sha256")), asset(&format!("{a}.sha256.sig"))) else {
             continue;
         };
         if best.as_ref().is_none_or(|(b, _)| ver > *b) {
-            best = Some((ver, Release { version: tag.to_string(), zip_url, sha_url, sig_url }));
+            best = Some((ver, Release { version: tag.to_string(), zip_url, sha_url, sig_url, channel: src.channel }));
         }
     }
     Ok(best.map(|(_, r)| r))
@@ -97,6 +123,17 @@ fn agent() -> ureq::Agent {
 /// Where to ask. `NOTEPP_UPDATE_URL` points at another releases list (for testing).
 fn api_url() -> String {
     std::env::var("NOTEPP_UPDATE_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| RELEASES_API.to_string())
+}
+
+/// Ask `channel` for an update: a newer public release, or the newest preview build. Ok(None) = nothing to install.
+///
+/// # Errors
+/// The network, GitHub's answer, or (preview) no GitHub sign-in.
+pub fn check_channel(current: &str, channel: Channel) -> Result<Option<Release>, Error> {
+    match channel {
+        Channel::Public => check(current),
+        Channel::Preview => preview::check(),
+    }
 }
 
 /// Ask GitHub for a newer release. Ok(None) = you are up to date.
@@ -142,6 +179,11 @@ pub fn check_signature(version: &str, digest_file: &str, signature: &str) -> Res
 /// Unpack `zip_path` into `dest`. Entries cannot escape `dest`. Returns the folder holding the
 /// program (the archive may have one top-level folder or none).
 pub fn extract(zip_path: &Path, dest: &Path) -> Result<PathBuf, Error> {
+    extract_named(zip_path, dest, EXE)
+}
+
+/// [`extract`] for an archive whose program is `exe`.
+fn extract_named(zip_path: &Path, dest: &Path, exe: &str) -> Result<PathBuf, Error> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(zip_path).map_err(|e| Error::Io(e.to_string()))?).map_err(|e| Error::BadArchive(e.to_string()))?;
     let _ = std::fs::remove_dir_all(dest);
     std::fs::create_dir_all(dest).map_err(|e| Error::Io(e.to_string()))?;
@@ -160,33 +202,26 @@ pub fn extract(zip_path: &Path, dest: &Path) -> Result<PathBuf, Error> {
         let mut f = std::fs::File::create(&out).map_err(|e| Error::Io(e.to_string()))?;
         std::io::copy(&mut entry, &mut f).map_err(|e| Error::Io(e.to_string()))?;
     }
-    if dest.join(EXE).is_file() {
+    if dest.join(exe).is_file() {
         return Ok(dest.to_path_buf());
     }
     // One wrapping folder, e.g. "NotePP/".
-    let inner = std::fs::read_dir(dest).map_err(|e| Error::Io(e.to_string()))?.flatten().map(|e| e.path()).find(|p| p.join(EXE).is_file());
-    inner.ok_or_else(|| Error::MissingExe(EXE.to_string()))
+    let inner = std::fs::read_dir(dest).map_err(|e| Error::Io(e.to_string()))?.flatten().map(|e| e.path()).find(|p| p.join(exe).is_file());
+    inner.ok_or_else(|| Error::MissingExe(exe.to_string()))
 }
 
-/// Download `rel`, check its signature and digest, unpack it, and remember it as ready to install.
-/// `progress` gets 0..=100. Returns the folder with the new version.
-pub fn download(rel: &Release, progress: &mut dyn FnMut(u32)) -> Result<PathBuf, Error> {
-    let agent = agent();
-    let get = |url: &str| agent.get(url).header("User-Agent", "NotePP-native-updater").call().map_err(|e| Error::Download(e.to_string()));
-    let mut sha_res = get(&rel.sha_url)?;
-    let sha_text = sha_res.body_mut().read_to_string().map_err(|e| Error::Io(e.to_string()))?;
-    let mut sig_res = get(&rel.sig_url)?;
-    let sig_text = sig_res.body_mut().read_to_string().map_err(|e| Error::Io(e.to_string()))?;
-    check_signature(&rel.version, &sha_text, &sig_text)?;
-    let expected = parse_digest(&sha_text).ok_or(Error::NoChecksum)?;
+/// A preview build takes this app's place: its program becomes `notepp.exe`, so the install script starts it and the
+/// shortcuts, file associations and uninstaller keep working.
+fn hand_over(root: PathBuf) -> Result<PathBuf, Error> {
+    std::fs::rename(root.join(preview::EXE), root.join(EXE)).map_err(|e| Error::Io(e.to_string()))?;
+    Ok(root)
+}
 
-    let dir = updates_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| Error::Io(e.to_string()))?;
-    let zip_path = dir.join(format!("{}.zip.part", rel.version));
-    let mut res = get(&rel.zip_url)?;
+/// Copy the archive to `path`, hashing it on the way. `progress` gets 0..=95. Returns the SHA-256 in hex.
+fn fetch_zip(res: &mut ureq::http::Response<ureq::Body>, path: &Path, progress: &mut dyn FnMut(u32)) -> Result<String, Error> {
     let total: u64 = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut reader = res.body_mut().as_reader();
-    let mut file = std::fs::File::create(&zip_path).map_err(|e| Error::Io(e.to_string()))?;
+    let mut file = std::fs::File::create(path).map_err(|e| Error::Io(e.to_string()))?;
     let (mut hash, mut buf, mut done, mut last) = (Sha256::new(), vec![0u8; 64 * 1024], 0u64, u32::MAX);
     loop {
         let n = reader.read(&mut buf).map_err(|e| Error::Download(e.to_string()))?;
@@ -202,17 +237,51 @@ pub fn download(rel: &Release, progress: &mut dyn FnMut(u32)) -> Result<PathBuf,
             progress(pct);
         }
     }
-    drop(file);
-    let digest = crate::hash::hex(&hash.finalize());
+    Ok(crate::hash::hex(&hash.finalize()))
+}
+
+/// Download `rel`, check its signature and digest, unpack it, and remember it as ready to install.
+/// `progress` gets 0..=100. Returns the folder with the new version.
+pub fn download(rel: &Release, progress: &mut dyn FnMut(u32)) -> Result<PathBuf, Error> {
+    let agent = agent();
+    let token = if rel.channel == Channel::Preview { Some(preview::token()?) } else { None };
+    let get = |url: &str| {
+        match &token {
+            Some(token) => preview::get(&agent, url, "application/octet-stream", token),
+            None => agent.get(url).header("User-Agent", "NotePP-native-updater").call(),
+        }
+        .map_err(|e| Error::Download(e.to_string()))
+    };
+    let mut sha_res = get(&rel.sha_url)?;
+    let sha_text = sha_res.body_mut().read_to_string().map_err(|e| Error::Io(e.to_string()))?;
+    let mut sig_res = get(&rel.sig_url)?;
+    let sig_text = sig_res.body_mut().read_to_string().map_err(|e| Error::Io(e.to_string()))?;
+    let key = if rel.channel == Channel::Preview { preview::KEY } else { UPDATE_KEY };
+    if !signed_by(&key, &signed_message(&rel.version, &sha_text), &sig_text) {
+        return Err(Error::UpdateNotSigned);
+    }
+    let expected = parse_digest(&sha_text).ok_or(Error::NoChecksum)?;
+
+    let dir = updates_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| Error::Io(e.to_string()))?;
+    let zip_path = dir.join(format!("{}.zip.part", rel.version));
+    let mut res = get(&rel.zip_url)?;
+    let digest = fetch_zip(&mut res, &zip_path, progress)?;
     if digest != expected {
         let _ = std::fs::remove_file(&zip_path);
         return Err(Error::UpdateChecksumMismatch);
     }
     let staged = dir.join(&rel.version);
-    let result = extract(&zip_path, &staged);
+    let result = match rel.channel {
+        Channel::Public => extract(&zip_path, &staged),
+        Channel::Preview => extract_named(&zip_path, &staged, preview::EXE).and_then(hand_over),
+    };
     let _ = std::fs::remove_file(&zip_path);
     let root = result?;
-    let _ = std::fs::write(dir.join("ready.json"), serde_json::json!({ "version": rel.version, "dir": root }).to_string());
+    // Only a public update installs itself at the next start; switching to a preview build always waits for a click.
+    if rel.channel == Channel::Public {
+        let _ = std::fs::write(dir.join("ready.json"), serde_json::json!({ "version": rel.version, "dir": root }).to_string());
+    }
     progress(100);
     Ok(root)
 }
@@ -309,6 +378,8 @@ pub fn launch_apply(staged: &Path, files: &[PathBuf]) -> Result<(), Error> {
     }
     cmd.spawn().map(|_| ()).map_err(|e| Error::LaunchUpdater(e.to_string()))
 }
+
+mod preview;
 
 #[cfg(test)]
 mod tests;

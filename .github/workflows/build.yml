@@ -24,7 +24,8 @@ jobs:
   windows:
     name: Windows x64
     runs-on: windows-latest
-    timeout-minutes: 90
+    # Uncached, wxWidgets, both test suites and the GPUI release build take well over an hour.
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh

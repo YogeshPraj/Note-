@@ -134,6 +134,7 @@ Section "${APP_NAME}" SecMain
 
   SetOutPath "$INSTDIR"
   File "${APP_DIR}\${APP_EXE}"
+  File "${APP_DIR}\WebView2Loader.dll"
   SetOutPath "$INSTDIR\assets"
   File /r "${APP_DIR}\assets\*.*"
   SetOutPath "$INSTDIR"
@@ -206,6 +207,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "${APP_KEY}"
 
   Delete "$INSTDIR\${APP_EXE}"
+  Delete "$INSTDIR\WebView2Loader.dll"
   RMDir /r "$INSTDIR\assets"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

@@ -37,7 +37,7 @@ $required = @(
     'whiteboard\whiteboard.html', 'whiteboard\whiteboard.bundle.js', 'whiteboard\whiteboard.bundle.css'
 )
 $locks = @('assets\preview-export\package-lock.json', 'whiteboard\package-lock.json')
-$system = 'icu|icuuc|icuin|kernel32|user32|gdi32|gdiplus|advapi32|shell32|shlwapi|ole32|oleaut32|oleacc|comctl32|comdlg32|dwmapi|msimg32|imm32|ws2_32|userenv|ntdll|bcrypt|bcryptprimitives|winspool|wtsapi32|winmm|version|crypt32|secur32|ncrypt|combase|propsys|rpcrt4|uxtheme|opengl32|dxgi|d3d11|d3d12|d3dcompiler_47|dcomp|dwrite|d2d1|windowscodecs|setupapi|cfgmgr32|hid|shcore|iphlpapi|mscms|dbghelp|kernelbase|ucrtbase|msvcrt|cabinet|netapi32|powrprof|avrt|mf|mfplat|mfreadwrite|winhttp|wininet|dnsapi|mswsock|nsi|ntmarta|cryptbase|api-ms-win-[a-z0-9-]+'
+$system = 'icu|icuuc|icuin|ktmw32|uiautomationcore|kernel32|user32|gdi32|gdiplus|advapi32|shell32|shlwapi|ole32|oleaut32|oleacc|comctl32|comdlg32|dwmapi|msimg32|imm32|ws2_32|userenv|ntdll|bcrypt|bcryptprimitives|winspool|wtsapi32|winmm|version|crypt32|secur32|ncrypt|combase|propsys|rpcrt4|uxtheme|opengl32|dxgi|d3d11|d3d12|d3dcompiler_47|dcomp|dwrite|d2d1|windowscodecs|setupapi|cfgmgr32|hid|shcore|iphlpapi|mscms|dbghelp|kernelbase|ucrtbase|msvcrt|cabinet|netapi32|powrprof|avrt|mf|mfplat|mfreadwrite|winhttp|wininet|dnsapi|mswsock|nsi|ntmarta|cryptbase|api-ms-win-[a-z0-9-]+'
 
 function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 
@@ -75,11 +75,21 @@ function Build-App {
     } finally { Pop-Location }
 }
 
+# Microsoft's WebView2 loader, which the GNU build loads at run time; webview2-com-sys's build script unpacks it.
+function Get-Loader {
+    $loader = Get-ChildItem -Path (Join-Path $gpui 'target\release\build\webview2-com-sys-*\out\x64\WebView2Loader.dll') -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $loader) { throw 'Missing WebView2Loader.dll from the webview2-com-sys build' }
+    $signature = Get-AuthenticodeSignature $loader.FullName
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') { throw "$($loader.FullName) is not signed by Microsoft" }
+    $loader.FullName
+}
+
 function Assert-Imports([string]$Exe) {
     $objdump = Get-Command objdump -ErrorAction Stop
     $imports = & $objdump.Source -p $Exe | Select-String 'DLL Name:' | ForEach-Object { ($_ -split ':')[1].Trim().ToLowerInvariant() } | Sort-Object -Unique
     foreach ($dll in $imports) {
-        if ($dll -notmatch "^($system)(\.dll|\.drv)?$") { throw "$Exe needs $dll, which is neither a Windows system library nor part of the package" }
+        if ($dll -ne 'webview2loader.dll' -and $dll -notmatch "^($system)(\.dll|\.drv)?$") { throw "$Exe needs $dll, which is neither a Windows system library nor part of the package" }
     }
 }
 
@@ -88,6 +98,7 @@ function Write-Package([string]$Exe, [string]$Version) {
     $assetDir = Join-Path $OutDir 'assets'
     New-Item -ItemType Directory -Path $assetDir | Out-Null
     Copy-Item -LiteralPath $Exe -Destination (Join-Path $OutDir $exeName)
+    Copy-Item -LiteralPath (Get-Loader) -Destination (Join-Path $OutDir 'WebView2Loader.dll')
     $source = Join-Path $proj 'assets'
     $inventory = [ordered]@{}
     foreach ($file in Get-RuntimeAssets) {

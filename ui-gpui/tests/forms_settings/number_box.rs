@@ -25,7 +25,7 @@ fn preference_numbers_step_and_stop_at_the_limits(cx: &mut TestAppContext) {
         ui(cx, handle, |_, app| assert_eq!(settings.read(app).value("size"), Some(&Value::Int(expected))));
     }
     ui(cx, handle, |window, app| {
-        window.press("ctrl-a", app);
+        window.press("secondary-a", app);
         window.input("-", app);
     });
     cx.run_until_parked();

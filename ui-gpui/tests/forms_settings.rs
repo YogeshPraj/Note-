@@ -239,7 +239,7 @@ fn settings_numeric_choice_nested_navigation_and_custom_are_real_kit_views(cx: &
     ui(cx, handle, |window, app| {
         assert_eq!(settings.read(app).input("count").unwrap().read(app).value().as_str(), "", "a number box takes no letters");
         assert_eq!(settings.read(app).value("count"), Some(&Value::Int(3)));
-        window.press("ctrl-a", app);
+        window.press("secondary-a", app);
         window.input("500", app);
     });
     cx.run_until_parked();

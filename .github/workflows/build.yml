@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      republish:
+        description: 'Rebuild and replace the files of this existing release, without moving its tag (e.g. v2.4.5)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -104,27 +109,27 @@ jobs:
           if-no-files-found: error
 
       - name: Tag matches the version in Cargo.toml
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.republish != ''
         run: |
           $ver = (Select-String Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          $tag = "${{ github.ref_name }}".TrimStart('v')
-          if ($ver -ne $tag) { throw "Tag ${{ github.ref_name }} does not match version $ver in Cargo.toml" }
+          $tag = "${{ inputs.republish || github.ref_name }}".TrimStart('v')
+          if ($ver -ne $tag) { throw "Tag ${{ inputs.republish || github.ref_name }} does not match version $ver in Cargo.toml" }
 
       - name: Sign the update
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.republish != ''
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $ver = "${{ inputs.republish || github.ref_name }}".TrimStart('v')
           cargo run --locked -p notepp-core --example update_key -- sign $ver dist/release/NotePP-windows-x64.zip.sha256 dist/release/NotePP-windows-x64.zip.sha256.sig
           if ($LASTEXITCODE -ne 0) { throw 'Signing the update failed' }
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.republish != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ inputs.republish || github.ref_name }}"
           $ver = $tag.TrimStart('v')
           # zip + checksum + signature: the in-app updater; installer + latest.yml: the updater of the 1.x app
           $files = @('dist/release/NotePP-windows-x64.zip', 'dist/release/NotePP-windows-x64.zip.sha256', 'dist/release/NotePP-windows-x64.zip.sha256.sig', "dist/release/NotePP-Setup-$ver.exe", 'dist/release/latest.yml')
@@ -246,7 +251,7 @@ jobs:
           if-no-files-found: error
 
       - name: Add to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.republish != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" dist/release/NotePP-${{ matrix.target }}.* --clobber
+        run: gh release upload "${{ inputs.republish || github.ref_name }}" dist/release/NotePP-${{ matrix.target }}.* --clobber
